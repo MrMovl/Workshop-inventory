@@ -71,8 +71,12 @@ export function canvasCodec(): ImageCodec {
   return {
     async decode(file) {
       if (typeof createImageBitmap === 'function') {
-        const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-        return { source: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() };
+        try {
+          const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+          return { source: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() };
+        } catch {
+          // Some browsers read a format only as <img>, or run out of memory here.
+        }
       }
       const url = URL.createObjectURL(file);
       try {

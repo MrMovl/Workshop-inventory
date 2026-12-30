@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { detectLang, loadLang, saveLang, translate } from '../src/i18n';
 import { saveJsonFile } from '../src/platform/files';
-import { fitSize, type ImageCodec, MAX_PHOTO_BYTES, preparePhoto } from '../src/platform/image';
+import { canvasCodec, fitSize, type ImageCodec, MAX_PHOTO_BYTES, preparePhoto } from '../src/platform/image';
 import { openPhotoUrl } from '../src/platform/photoUrl';
 
 afterEach(() => {
@@ -30,6 +30,12 @@ describe('photos', () => {
   it('reports a file that is no image', async () => {
     const broken: ImageCodec = { ...codec(() => 1), decode: () => Promise.reject(new Error('bad')) };
     await expect(preparePhoto(new Blob(), broken)).rejects.toMatchObject({ reason: 'decode' });
+  });
+
+  it('reads a photo as <img> when createImageBitmap fails', async () => {
+    vi.stubGlobal('createImageBitmap', () => Promise.reject(new DOMException('', 'InvalidStateError')));
+    vi.stubGlobal('Image', class { src = ''; naturalWidth = 40; naturalHeight = 30; decode = async () => undefined; });
+    expect(await canvasCodec().decode(new Blob())).toMatchObject({ width: 40, height: 30 });
   });
 
   it('revokes the URL, also when closed before the photo is loaded', async () => {
