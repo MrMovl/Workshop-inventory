@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { errorKey } from '../forms';
 import type { MessageKey } from '../i18n';
+import { db, reconnect } from '../storage';
 
 /**
  * Runs one saving action at a time, so a double tap does nothing twice, and keeps the message of
@@ -20,7 +21,10 @@ export function useAction() {
     try {
       left = (await action()) === 'left';
     } catch (e) {
-      setError(errorKey(e));
+      const key = errorKey(e);
+      setError(key);
+      // Perhaps the connection was lost. Not tried again here: the change could be stored twice.
+      if (key === 'common.saveFailed') void reconnect(db);
     }
     if (left) return;
     running.current = false;

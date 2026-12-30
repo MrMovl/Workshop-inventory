@@ -110,7 +110,8 @@ export class Router {
     return true;
   }
 
-  private leave(action: () => void): void {
+  /** Does something that ends the current page, but asks first while it has unsaved input. */
+  leave(action: () => void): void {
     if (this.guarded) this.held = action;
     else action();
     this.notify();

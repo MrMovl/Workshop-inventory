@@ -2,6 +2,7 @@ export const en = {
   'app.loading': 'Loading…',
   'app.error': 'Something went wrong. Please reload the app.',
   'app.reload': 'Reload',
+  'storage.unreadable': 'Your data cannot be read right now. That does not mean it is gone. Please reload the app. If that does not help, close it completely and open it again.',
 
   'common.save': 'Save',
   'common.saving': 'Saving…',

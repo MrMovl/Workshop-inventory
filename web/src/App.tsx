@@ -9,6 +9,7 @@ import { ItemScreen } from './screens/ItemScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { ConfirmDialog } from './ui/Dialog';
 import { NotFoundScreen } from './ui/Screen';
+import { StorageNotice } from './StorageNotice';
 import { Toast } from './ui/toast';
 import { UpdateBanner } from './UpdateBanner';
 
@@ -23,6 +24,7 @@ export function App() {
       <LeaveDialog />
       <Toast />
       <UpdateBanner hidden={isForm(route)} />
+      <StorageNotice />
     </>
   );
 }

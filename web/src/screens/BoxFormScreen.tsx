@@ -2,14 +2,13 @@ import { type FormEvent, useRef, useState } from 'react';
 import { changedFields, isChanged } from '../forms';
 import { useI18n } from '../i18n';
 import { paths, router, showsDeleted, useLeaveGuard } from '../router';
-import { type Box, createBox, db, deleteBox, getBox, LIMITS, listItemsOfBox, updateBox, useLive } from '../storage';
+import { type Box, createBox, db, deleteBox, getBox, LIMITS, listItemsOfBox, updateBox, useLive, useOnce } from '../storage';
 import { ConfirmDialog } from '../ui/Dialog';
 import { ErrorText, TextArea, TextField } from '../ui/Field';
 import { type PhotoChange, PhotoField } from '../ui/PhotoField';
 import { NotFoundScreen, Screen } from '../ui/Screen';
 import { showToast } from '../ui/toast';
 import { useAction } from '../ui/useAction';
-import { useOnce } from '../ui/useOnce';
 import { CategoryField } from './CategoryField';
 
 /** Creates a box (id null) or edits one. */

@@ -6,4 +6,5 @@ export * from './boxes';
 export * from './items';
 export { getPhoto } from './photos';
 export * from './search';
-export { useLive } from './useLive';
+export { isStorageFailing, openAtStart, reconnect, subscribeStorageFailing } from './recover';
+export { useLive, useOnce } from './useLive';

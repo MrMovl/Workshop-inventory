@@ -3,7 +3,7 @@ import { BackupError, type CreatedBackup, createBackup, lastBackupAt, type Parse
 import { errorKey } from '../forms';
 import { type MessageKey, useI18n } from '../i18n';
 import { saveJsonFile } from '../platform/files';
-import { countBoxes, countItems, db, useLive } from '../storage';
+import { countBoxes, countItems, db, reconnect, useLive } from '../storage';
 import { ConfirmDialog } from '../ui/Dialog';
 import { ErrorText } from '../ui/Field';
 
@@ -49,6 +49,7 @@ export function BackupSection() {
     try {
       await save(made ?? (await createBackup(db)), made !== null);
     } catch (e) {
+      void reconnect(db);
       setReady(null);
       setStatus({ error: e instanceof BackupError && e.reason === 'tooLarge' ? 'backup.error.tooLarge' : 'backup.exportFailed' });
     }
@@ -75,6 +76,7 @@ export function BackupSection() {
       await replaceAll(db, backup);
       setStatus({ info: 'backup.imported' });
     } catch (e) {
+      void reconnect(db);
       setStatus({ error: errorKey(e) === 'common.storageFull' ? 'backup.importFull' : 'backup.importFailed' });
     }
     setPicked(null);

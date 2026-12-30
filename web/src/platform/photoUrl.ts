@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ShelfDb } from '../storage/db';
 import { getPhoto } from '../storage/photos';
+import { reconnect } from '../storage/recover';
 
 /**
  * Makes an object URL for the blob once it is loaded and hands it to `show`. The returned
@@ -27,7 +28,11 @@ export function openPhotoUrl(load: () => Promise<Blob | undefined>, show: (url: 
 /** The URL of a stored photo for `<img src>`. Undefined while loading and when there is none. */
 export function usePhotoUrl(db: ShelfDb, photoId: number | null | undefined): string | undefined {
   const [url, setUrl] = useState<string>();
-  useEffect(() => (photoId == null ? undefined : openPhotoUrl(() => getPhoto(db, photoId), setUrl)), [db, photoId]);
+  useEffect(() => {
+    if (photoId == null) return;
+    const load = () => getPhoto(db, photoId);
+    return openPhotoUrl(() => load().catch(() => reconnect(db).then(load)), setUrl);
+  }, [db, photoId]);
   return url;
 }
 

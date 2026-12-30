@@ -5,6 +5,7 @@ export const de: Record<MessageKey, string> = {
   'app.loading': 'Lädt…',
   'app.error': 'Da ist etwas schiefgegangen. Bitte lade die App neu.',
   'app.reload': 'Neu laden',
+  'storage.unreadable': 'Deine Daten lassen sich gerade nicht lesen. Das heißt nicht, dass sie weg sind. Bitte lade die App neu. Wenn das nicht hilft, schließ sie ganz und öffne sie wieder.',
 
   'common.save': 'Speichern',
   'common.saving': 'Speichert…',
