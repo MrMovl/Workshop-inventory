@@ -1,0 +1,40 @@
+# ShelfMate web app
+
+ShelfMate as an installable web app for iPhone and Android. Static files only: no server, no
+accounts, no requests to other hosts. All data stays in the browser's IndexedDB on the device.
+
+## Develop
+
+Needs Node 22 or newer. Run everything in this folder.
+
+```sh
+npm install
+npm run dev        # dev server, without service worker
+npm test           # vitest with fake-indexeddb
+npm run typecheck
+npm run build      # dist/, then scripts/check-dist.mjs checks it
+npm run preview    # serves dist/ with the CSP of the real host
+```
+
+A build warning about `expo/tsconfig.base` is harmless. It comes from the Expo app's tsconfig one
+folder up when its packages are not installed.
+
+## Layout
+
+- `src/storage`: Dexie database and the functions to read and change it. Screens read with `useLive`.
+- `src/backup`: export and import in the Android app's version 1 format, and the backup reminder.
+- `src/platform`: photos, saving files, installation, persistent storage, updates, version.
+- `src/i18n`: German and English texts. `en.ts` defines the keys.
+- `public`: icons, made once from `../assets/icon.png`.
+- `test`: tests, with an Android backup in `test/fixtures`.
+
+## Rules
+
+- **Database changes must be additive.** Phones keep their data across updates. Never edit
+  `version(1)` in `src/storage/db.ts`. Add a `version(2)` that only adds tables, indexes or fields,
+  and let the code cope with rows that lack a new field.
+- Change data only through `src/storage`, in one transaction that also calls `bumpRevision`.
+  The backup reminder depends on it.
+- No inline scripts and nothing from other hosts: the host's CSP blocks both.
+- The host relies on the names `sw.js`, `manifest.webmanifest` and `version.json`, and on hashed
+  names for everything in `/assets/`.
