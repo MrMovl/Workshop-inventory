@@ -1,5 +1,6 @@
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { applyUpdate } from './update';
+import { router } from '../router';
+import { applyUpdate, reloadAfterForm } from './update';
 
 /**
  * Registers the service worker and reports a waiting new version. Use it once, in UpdateBanner.
@@ -9,6 +10,7 @@ export function useAppUpdate() {
     needRefresh: [updateReady, setUpdateReady],
     offlineReady: [offlineReady, setOfflineReady],
   } = useRegisterSW({
+    onNeedReload: () => reloadAfterForm(router),
     onRegisteredSW(_url, registration) {
       if (!registration) return;
       const check = () => void registration.update().catch(() => undefined);

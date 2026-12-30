@@ -1,6 +1,9 @@
 // Switching to a new version. The service worker is watched here and not through the plugin, which
 // reloads only pages the old service worker controls. In the session after the installation none does.
 
+import { isForm, parseRoute } from '../router/routes';
+import type { Router } from '../router/Router';
+
 let reloading = false;
 
 /** Reloads the page, however many reasons there are at the same time. */
@@ -8,6 +11,17 @@ export function reloadOnce(): void {
   if (reloading) return;
   reloading = true;
   window.location.reload();
+}
+
+/** Another tab has activated a new version: reloads this page too, but only after an open form is left. */
+export function reloadAfterForm(router: Pick<Router, 'guarded' | 'getPath' | 'subscribe'>): void {
+  const inForm = () => router.guarded || isForm(parseRoute(router.getPath()));
+  if (!inForm()) return reloadOnce();
+  const stop = router.subscribe(() => {
+    if (inForm()) return;
+    stop();
+    reloadOnce();
+  });
 }
 
 const getRegistration = async () => ('serviceWorker' in navigator ? navigator.serviceWorker.getRegistration() : undefined);

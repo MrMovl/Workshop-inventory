@@ -21,7 +21,8 @@ folder up when its packages are not installed.
 
 ## Layout
 
-- `src/storage`: Dexie database and the functions to read and change it. Screens read with `useLive`.
+- `src/storage`: Dexie database and the functions to read and change it. Screens read with `useLive`,
+  which reads again after a failure (`recover.ts`).
 - `src/backup`: export and import in the Android app's version 1 format, and the backup reminder.
 - `src/platform`: photos, saving files, installation, persistent storage, updates, version.
 - `src/i18n`: German and English texts. `en.ts` defines the keys.
@@ -39,5 +40,7 @@ folder up when its packages are not installed.
 - Change data only through `src/storage`, in one transaction that also calls `bumpRevision`.
   The backup reminder depends on it.
 - No inline scripts and nothing from other hosts: the host's CSP blocks both.
+- No lazily loaded parts of the app: after an update in another tab, an open form stays on the old
+  version until it is left, and the files of that version are no longer there.
 - The host relies on the names `sw.js`, `manifest.webmanifest` and `version.json`, and on hashed
   names for everything in `/assets/`.

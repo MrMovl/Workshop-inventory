@@ -89,6 +89,35 @@ describe('changing to a new version', () => {
     expect(reload).toHaveBeenCalledTimes(2);
   });
 
+  it('waits with the reload for another tab until the form is left', () => {
+    let path = '/box/1/edit';
+    const listeners = new Set<() => void>();
+    const router = {
+      guarded: true,
+      getPath: () => path,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+    };
+    const notify = () => listeners.forEach((listener) => listener());
+    update.reloadAfterForm(router);
+    notify();
+    // Saved, but the browser is still on its way back.
+    router.guarded = false;
+    notify();
+    expect(reload).not.toHaveBeenCalled();
+    path = '/box/1';
+    notify();
+    notify();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads for another tab at once when no form is open', () => {
+    update.reloadAfterForm({ guarded: false, getPath: () => '/settings', subscribe: () => () => undefined });
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it('reloads without a service worker', async () => {
     vi.stubGlobal('navigator', {});
     await update.reloadNewest();
