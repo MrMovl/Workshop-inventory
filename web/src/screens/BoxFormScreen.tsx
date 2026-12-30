@@ -45,12 +45,13 @@ function BoxForm({ box }: { box: Box | null }) {
       form.current?.querySelector('input')?.focus();
       return;
     }
+    const page = router.getPath();
     void run(async () => {
       const input = { name, description, categoryId, ...(photo !== undefined && { photo }) };
       if (box) await updateBox(db, box.id, input);
       const id = box?.id ?? (await createBox(db, input));
       showToast(t('common.saved', { name: name.trim() }));
-      router.guarded = false;
+      if (!router.finish(page)) return 'left';
       // A new box opens right away, ready for its first item.
       if (box) router.back();
       else router.replace(paths.box(id));
@@ -60,11 +61,11 @@ function BoxForm({ box }: { box: Box | null }) {
 
   const remove = (box: Box) =>
     run(async () => {
+      const page = router.getPath();
       const itemIds = (await listItemsOfBox(db, box.id)).map((item) => item.id);
       await deleteBox(db, box.id);
       showToast(t('common.deleted', { name: box.name }));
-      router.guarded = false;
-      router.backPast((path) => showsDeleted(path, { boxId: box.id, itemIds }));
+      if (router.finish(page)) router.backPast((path) => showsDeleted(path, { boxId: box.id, itemIds }));
       return 'left';
     });
 

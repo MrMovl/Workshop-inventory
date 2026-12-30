@@ -64,14 +64,15 @@ function ItemForm({ item, startBoxId }: { item: Item | null; startBoxId: number 
       focusFirst('[aria-invalid]');
       return;
     }
+    const page = router.getPath();
     void run(async () => {
       const input = { boxId, name, amount, description: values.description, ...(photo !== undefined && { photo }) };
       if (item) await updateItem(db, item.id, input);
       else await createItem(db, input);
       const box = await getBox(db, boxId);
       showToast(item ? t('common.saved', { name }) : t('item.savedIn', { name, box: box?.name ?? '' }));
+      if (!router.finish(page)) return 'left';
       if (!andNext) {
-        router.guarded = false;
         router.back();
         return 'left';
       }
@@ -88,10 +89,10 @@ function ItemForm({ item, startBoxId }: { item: Item | null; startBoxId: number 
   const remove = () =>
     run(async () => {
       if (!item) return;
+      const page = router.getPath();
       await deleteItem(db, item.id);
       showToast(t('common.deleted', { name: item.name }));
-      router.guarded = false;
-      router.backPast((path) => showsDeleted(path, { itemIds: [item.id] }));
+      if (router.finish(page)) router.backPast((path) => showsDeleted(path, { itemIds: [item.id] }));
       return 'left';
     });
 

@@ -132,6 +132,28 @@ describe('router', () => {
     expect(router.isHeld()).toBe(false);
   });
 
+  it('does not ask any more when the input was saved after going back', async () => {
+    router.navigate('/box/new');
+    router.guarded = true;
+    router.back();
+    expect(router.isHeld()).toBe(true);
+    expect(router.finish('/box/new')).toBe(true);
+    expect(router.isHeld()).toBe(false);
+    router.replace('/box/1');
+    expect(router.getPath()).toBe('/box/1');
+  });
+
+  it('tells a page that was left while saving not to navigate', async () => {
+    router.navigate('/settings');
+    router.navigate('/box/new');
+    router.guarded = true;
+    router.back();
+    router.discard();
+    await settle();
+    expect(router.finish('/box/new')).toBe(false);
+    expect(router.getPath()).toBe('/settings');
+  });
+
   it('tells its listeners', () => {
     const listener = vi.fn();
     const stop = router.subscribe(listener);

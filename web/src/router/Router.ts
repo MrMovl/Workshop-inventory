@@ -97,6 +97,19 @@ export class Router {
     this.notify();
   }
 
+  /**
+   * The page at `path` has saved its input, so there is nothing to ask about any more, also when
+   * the user went back while it was saving. False if that page is no longer the current one: then
+   * it must not navigate.
+   */
+  finish(path: string): boolean {
+    if (path !== this.getPath()) return false;
+    this.guarded = false;
+    this.held = null;
+    this.notify();
+    return true;
+  }
+
   private leave(action: () => void): void {
     if (this.guarded) this.held = action;
     else action();
