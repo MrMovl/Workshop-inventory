@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { loadLang, translate } from './i18n';
+import { ReloadButton } from './ReloadButton';
 
 /** Shows a message instead of a blank page. Outside I18nProvider, so it also covers that. */
 export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -14,9 +15,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
     return (
       <main className="empty">
         <p role="alert">{translate(loadLang(), 'app.error')}</p>
-        <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
-          {translate(loadLang(), 'app.reload')}
-        </button>
+        <ReloadButton />
       </main>
     );
   }
