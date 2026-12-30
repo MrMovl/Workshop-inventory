@@ -19,8 +19,8 @@ export function BackupSection() {
   const input = useRef<HTMLInputElement>(null);
   const busy = status.busy !== undefined;
 
-  const save = async (backup: CreatedBackup) => {
-    const result = await saveJsonFile(backup.filename, backup.blob);
+  const save = async (backup: CreatedBackup, again: boolean) => {
+    const result = await saveJsonFile(backup.filename, backup.blob, again);
     if (result === 'blocked') {
       setReady(backup);
       return setStatus({ info: 'backup.ready' });
@@ -36,7 +36,7 @@ export function BackupSection() {
     const made = ready;
     setStatus({ busy: 'backup.exporting' });
     try {
-      await save(made ?? (await createBackup(db)));
+      await save(made ?? (await createBackup(db)), made !== null);
     } catch (e) {
       setReady(null);
       setStatus({ error: e instanceof BackupError && e.reason === 'tooLarge' ? 'backup.error.tooLarge' : 'backup.exportFailed' });

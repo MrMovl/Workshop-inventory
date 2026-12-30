@@ -64,12 +64,19 @@ describe('photos', () => {
   });
 });
 
-describe('saving a file on the iPhone', () => {
-  const iphone = (share: (data: ShareData) => Promise<void>) =>
-    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', canShare: () => true, share });
+describe('saving a file', () => {
+  const phone = (userAgent: string, share: (data: ShareData) => Promise<void>) => vi.stubGlobal('navigator', { userAgent, canShare: () => true, share });
+  const iphone = (share: (data: ShareData) => Promise<void>) => phone('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', share);
+  /** Collects the names of downloaded files. */
+  const downloads = () => {
+    const names: string[] = [];
+    const link = { href: '', download: '', click: () => void names.push(link.download), remove: () => undefined };
+    vi.stubGlobal('document', { createElement: () => link, body: { appendChild: () => undefined } });
+    return names;
+  };
   const domError = (name: string) => () => Promise.reject(new DOMException('', name));
 
-  it('uses the share sheet and tells how it ended', async () => {
+  it('uses the share sheet on the iPhone and tells how it ended', async () => {
     const share = vi.fn(async (_data: ShareData) => undefined);
     iphone(share);
     expect(await saveJsonFile('a.json', new Blob(['{}']))).toBe('shared');
@@ -78,6 +85,22 @@ describe('saving a file on the iPhone', () => {
     expect(await saveJsonFile('a.json', new Blob())).toBe('cancelled');
     iphone(domError('NotAllowedError'));
     expect(await saveJsonFile('a.json', new Blob())).toBe('blocked');
+  });
+
+  it('downloads when the share sheet is refused a second time', async () => {
+    const names = downloads();
+    iphone(domError('NotAllowedError'));
+    expect(await saveJsonFile('a.json', new Blob(), true)).toBe('downloaded');
+    expect(names).toEqual(['a.json']);
+  });
+
+  it('always downloads on Android, where Chrome refuses to share .json', async () => {
+    const names = downloads();
+    const share = vi.fn(domError('NotAllowedError'));
+    phone('Mozilla/5.0 (Linux; Android 14; Pixel 7) Chrome/140.0.0.0 Mobile Safari/537.36', share);
+    expect(await saveJsonFile('a.json', new Blob())).toBe('downloaded');
+    expect(share).not.toHaveBeenCalled();
+    expect(names).toEqual(['a.json']);
   });
 });
 
