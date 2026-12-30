@@ -30,23 +30,35 @@ export interface BackupSummary {
 /** Reads and checks a picked file without touching the data. Throws BackupError. */
 export async function readBackupFile(file: Blob): Promise<ParsedBackup> {
   if (file.size > BACKUP_LIMITS.fileBytes) throw new BackupError('tooLarge');
+  return checkBackup(await readJson(file));
+}
+
+/** A function of its own, so the text of a large file is free again before the photos are decoded. */
+async function readJson(file: Blob): Promise<unknown> {
   let text: string;
   try {
     text = await file.text();
   } catch {
     throw new BackupError('notBackup', 'unreadable file');
   }
-  return parseBackup(text);
+  return parseJson(text);
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new BackupError('notBackup', 'not JSON');
+  }
 }
 
 /** Checks the complete backup text. Throws BackupError on the first problem. */
 export function parseBackup(text: string): ParsedBackup {
-  let file: unknown;
-  try {
-    file = JSON.parse(text);
-  } catch {
-    throw new BackupError('notBackup', 'not JSON');
-  }
+  return checkBackup(parseJson(text));
+}
+
+/** Empties photoData in `file` as it goes. */
+function checkBackup(file: unknown): ParsedBackup {
   if (!isRecord(file) || typeof file.version !== 'number') throw new BackupError('notBackup', 'version');
   if (file.version > BACKUP_VERSION) throw new BackupError('version', String(file.version));
   if (file.version !== BACKUP_VERSION) throw new BackupError('notBackup', 'version');
@@ -163,6 +175,8 @@ function photo(row: Record<string, unknown>, at: string): NewPhoto | null {
   } catch {
     throw new BackupError('damaged', `${at}.photoData`);
   }
+  // Text and bytes of all photos together can be too much for a phone.
+  row.photoData = null;
   const mime = sniffImage(data);
   if (!mime || data.byteLength > LIMITS.photoBytes) throw new BackupError('damaged', `${at}.photoData`);
   return { data, mime };

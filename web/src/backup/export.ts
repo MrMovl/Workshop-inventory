@@ -1,7 +1,7 @@
 import { getRevision } from '../storage/changes';
 import type { ShelfDb } from '../storage/db';
 import { toBase64 } from './base64';
-import { BACKUP_LIMITS, BACKUP_VERSION, BackupError, type BoxRecord, type ItemRecord } from './format';
+import { BACKUP_LIMITS, BACKUP_VERSION, BackupError, type BoxRecord, type CategoryRecord, type ItemRecord } from './format';
 import { setLastBackup } from './reminder';
 
 export interface CreatedBackup {
@@ -19,12 +19,12 @@ export interface CreatedBackup {
  */
 export async function createBackup(db: ShelfDb, now = new Date()): Promise<CreatedBackup> {
   const exportedAt = now.toISOString();
-  // One text per row, joined by the Blob, so the whole file never has to fit in one string here.
-  const parts: string[] = [];
-  const list = (name: string, rows: string[]) => {
-    parts.push(`,${JSON.stringify(name)}:[`);
-    rows.forEach((row, i) => parts.push(i ? `,${row}` : row));
-    parts.push(']');
+  // Joined by the Blob, so the whole file never has to fit in one string here.
+  const parts: BlobPart[] = [];
+  /** A row with a photo becomes a Blob at once: the browser can keep that outside the page's memory. */
+  const addRow = (row: CategoryRecord | BoxRecord | ItemRecord, i: number) => {
+    const text = `${i ? ',' : ''}${JSON.stringify(row)}`;
+    parts.push('photoData' in row && row.photoData ? new Blob([text]) : text);
   };
 
   const revision = await db.transaction('r', [db.categories, db.boxes, db.items, db.photos, db.meta], async () => {
@@ -36,18 +36,17 @@ export async function createBackup(db: ShelfDb, now = new Date()): Promise<Creat
     };
 
     parts.push(`{"version":${BACKUP_VERSION},"exportedAt":${JSON.stringify(exportedAt)}`);
-    list('categories', (await db.categories.toArray()).map((category) => JSON.stringify(category)));
-    const boxes: string[] = [];
-    for (const { photoId, ...box } of await db.boxes.toArray()) {
-      boxes.push(JSON.stringify({ ...box, ...(await photoFields('box', box.id, photoId)) } satisfies BoxRecord));
+    parts.push(',"categories":[');
+    (await db.categories.toArray()).forEach(addRow);
+    parts.push('],"boxes":[');
+    for (const [i, { photoId, ...box }] of (await db.boxes.toArray()).entries()) {
+      addRow({ ...box, ...(await photoFields('box', box.id, photoId)) }, i);
     }
-    list('boxes', boxes);
-    const items: string[] = [];
-    for (const { photoId, ...item } of await db.items.toArray()) {
-      items.push(JSON.stringify({ ...item, ...(await photoFields('item', item.id, photoId)) } satisfies ItemRecord));
+    parts.push('],"items":[');
+    for (const [i, { photoId, ...item }] of (await db.items.toArray()).entries()) {
+      addRow({ ...item, ...(await photoFields('item', item.id, photoId)) }, i);
     }
-    list('items', items);
-    parts.push('}');
+    parts.push(']}');
     return getRevision(db);
   });
 
