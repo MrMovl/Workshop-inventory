@@ -146,6 +146,7 @@ export const de: Record<MessageKey, string> = {
   'backup.ready': 'Die Sicherung ist fertig. Tippe noch einmal, um auszuwählen, wo sie hin soll.',
   'backup.share': 'Sicherung teilen',
   'backup.saved': 'Sicherung gespeichert.',
+  'backup.savedNoDate': 'Sicherung gespeichert. Die App konnte sich das Datum nicht merken und erinnert dich deshalb vielleicht zu früh wieder.',
   'backup.cancelled': 'Die Sicherung wurde nicht gespeichert.',
   'backup.exportFailed': 'Die Sicherung konnte nicht erstellt werden.',
   'backup.import': 'Sicherung wiederherstellen',
@@ -165,6 +166,7 @@ export const de: Record<MessageKey, string> = {
   'backup.error.version': 'Diese Sicherung stammt aus einer neueren ShelfMate-Version. Bitte aktualisiere zuerst die App. Deine Daten sind unverändert.',
   'backup.error.damaged': 'Diese Sicherung ist beschädigt. Deine Daten sind unverändert.',
   'backup.error.tooLarge': 'Die Sicherung ist zu groß.',
+  'backup.errorDetail': 'Details: {detail}',
 
   'install.title': 'Hol dir ShelfMate auf den Home-Bildschirm',
   'install.why': 'Von dort startet es wie jede andere App, und deine Daten sind sicherer.',

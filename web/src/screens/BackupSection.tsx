@@ -7,7 +7,13 @@ import { countBoxes, countItems, db, useLive } from '../storage';
 import { ConfirmDialog } from '../ui/Dialog';
 import { ErrorText } from '../ui/Field';
 
-type Status = { busy?: MessageKey; info?: MessageKey; error?: MessageKey };
+type Status = {
+  busy?: MessageKey;
+  info?: MessageKey;
+  error?: MessageKey;
+  /** Where the problem in a file is, for bug reports. */
+  detail?: string;
+};
 
 export function BackupSection() {
   const { t, count, dateTime } = useI18n();
@@ -27,8 +33,13 @@ export function BackupSection() {
     }
     setReady(null);
     if (result === 'cancelled') return setStatus({ info: 'backup.cancelled' });
-    await recordBackupSaved(db, backup);
-    setStatus({ info: 'backup.saved' });
+    try {
+      await recordBackupSaved(db, backup);
+      setStatus({ info: 'backup.saved' });
+    } catch {
+      // The file is safe, only its date is not stored.
+      setStatus({ info: 'backup.savedNoDate' });
+    }
   };
 
   const exportNow = async () => {
@@ -53,7 +64,7 @@ export function BackupSection() {
       setPicked(await readBackupFile(file));
       setStatus({});
     } catch (e) {
-      setStatus({ error: e instanceof BackupError ? `backup.error.${e.reason}` : 'backup.importFailed' });
+      setStatus(e instanceof BackupError ? { error: `backup.error.${e.reason}`, detail: e.detail } : { error: 'backup.importFailed' });
     }
   };
 
@@ -78,6 +89,7 @@ export function BackupSection() {
       </p>
       <p role="status">{(status.busy ?? status.info) && t(status.busy ?? status.info ?? 'app.loading')}</p>
       <ErrorText>{status.error && t(status.error)}</ErrorText>
+      {status.detail && <p className="hint">{t('backup.errorDetail', { detail: status.detail })}</p>}
       <div className="stack">
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void exportNow()}>
           {t(ready ? 'backup.share' : 'backup.export')}

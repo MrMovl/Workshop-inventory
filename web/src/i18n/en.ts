@@ -143,6 +143,7 @@ export const en = {
   'backup.ready': 'The backup is ready. Tap once more to choose where it goes.',
   'backup.share': 'Share backup',
   'backup.saved': 'Backup saved.',
+  'backup.savedNoDate': 'Backup saved. The app could not store its date, so it may remind you again too early.',
   'backup.cancelled': 'The backup was not saved.',
   'backup.exportFailed': 'The backup could not be created.',
   'backup.import': 'Restore backup',
@@ -162,6 +163,7 @@ export const en = {
   'backup.error.version': 'This backup comes from a newer version of ShelfMate. Please update the app first. Your data is unchanged.',
   'backup.error.damaged': 'This backup is damaged. Your data is unchanged.',
   'backup.error.tooLarge': 'The backup is too large.',
+  'backup.errorDetail': 'Details: {detail}',
 
   'install.title': 'Put ShelfMate on your home screen',
   'install.why': 'From there it opens like any other app, and your data is safer.',
