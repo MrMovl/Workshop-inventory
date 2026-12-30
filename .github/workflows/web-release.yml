@@ -1,0 +1,74 @@
+name: Web release
+
+# Tags for the web app start with web-v (v* is left to the mobile app).
+on:
+  push:
+    tags: ['web-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Tag must be on main
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          status=$(gh api "repos/${{ github.repository }}/compare/main...${{ github.sha }}" --jq .status)
+          [ "$status" = "identical" ] || [ "$status" = "behind" ] || { echo "Tag is not on main ($status)"; exit 1; }
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Tag must match web/package.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [ "$TAG" = "web-v$version" ] || { echo "Tag $TAG does not match version $version"; exit 1; }
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # The build fails on its own if dist/ contains source maps or env files.
+      - run: npm run build
+      - name: Package
+        run: |
+          tar -czf ../dist.tar.gz -C dist .
+          cd ..
+          sha256sum dist.tar.gz > dist.tar.gz.sha256
+          cat dist.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: |
+            dist.tar.gz
+            dist.tar.gz.sha256
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+      - name: Check hash
+        run: sha256sum -c dist.tar.gz.sha256
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist.tar.gz dist.tar.gz.sha256 --title "$TAG" --generate-notes --verify-tag --repo "${{ github.repository }}"
