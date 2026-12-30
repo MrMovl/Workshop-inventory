@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byName, errorKey, parseAmount, stepAmount } from '../src/forms';
+import { byName, changedFields, errorKey, isChanged, parseAmount, stepAmount } from '../src/forms';
 import { PhotoError } from '../src/platform/image';
 import { filterByText, StorageError } from '../src/storage';
 
@@ -13,6 +13,17 @@ describe('amount', () => {
     expect(stepAmount('1', 1)).toBe('2');
     expect(stepAmount('1', -1)).toBe('1');
     expect(stepAmount('', 1)).toBe('1');
+  });
+});
+
+describe('changed fields', () => {
+  it('saves only what differs from the start', () => {
+    const start = { name: 'a', amount: '1', photo: undefined as Blob | null | undefined };
+    expect(isChanged(start, { ...start })).toBe(false);
+    expect(changedFields({ name: 'a', amount: 1 }, start, start)).toEqual({});
+    const values = { ...start, amount: '2', photo: null };
+    expect(isChanged(start, values)).toBe(true);
+    expect(changedFields({ name: 'a', amount: 2, photo: null }, start, values)).toEqual({ amount: 2, photo: null });
   });
 });
 

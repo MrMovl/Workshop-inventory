@@ -1,5 +1,5 @@
 import { type FormEvent, useId, useRef, useState } from 'react';
-import { parseAmount, stepAmount } from '../forms';
+import { changedFields, isChanged, parseAmount, stepAmount } from '../forms';
 import { useI18n } from '../i18n';
 import { router, showsDeleted, useLeaveGuard } from '../router';
 import { countBoxes, createItem, db, deleteItem, getBox, getItem, type Item, LIMITS, updateItem, useLive } from '../storage';
@@ -49,7 +49,7 @@ function ItemForm({ item, startBoxId }: { item: Item | null; startBoxId: number 
   const [dialog, setDialog] = useState<'box' | 'delete' | null>(null);
   const { busy, error, setError, run } = useAction();
   const form = useRef<HTMLFormElement>(null);
-  const dirty = photoBusy || (Object.keys(start) as (keyof Values)[]).some((key) => values[key] !== start[key]);
+  const dirty = photoBusy || isChanged(start, values);
   useLeaveGuard(dirty);
 
   const set = (patch: Partial<Values>) => setValues((old) => ({ ...old, ...patch }));
@@ -67,10 +67,11 @@ function ItemForm({ item, startBoxId }: { item: Item | null; startBoxId: number 
     const page = router.getPath();
     void run(async () => {
       const input = { boxId, name, amount, description: values.description, ...(photo !== undefined && { photo }) };
-      if (item) await updateItem(db, item.id, input);
+      if (item) await updateItem(db, item.id, changedFields(input, start, values), item.createdAt);
       else await createItem(db, input);
-      const box = await getBox(db, boxId);
-      showToast(item ? t('common.saved', { name }) : t('item.savedIn', { name, box: box?.name ?? '' }));
+      // The item is saved: failing to read the name of its box must not look like an error.
+      const box = item ? undefined : await getBox(db, boxId).catch(() => undefined);
+      showToast(box ? t('item.savedIn', { name, box: box.name }) : t('common.saved', { name }));
       if (!router.finish(page)) return 'left';
       if (!andNext) {
         router.back();
@@ -90,7 +91,7 @@ function ItemForm({ item, startBoxId }: { item: Item | null; startBoxId: number 
     run(async () => {
       if (!item) return;
       const page = router.getPath();
-      await deleteItem(db, item.id);
+      await deleteItem(db, item.id, item.createdAt);
       showToast(t('common.deleted', { name: item.name }));
       if (router.finish(page)) router.backPast((path) => showsDeleted(path, { itemIds: [item.id] }));
       return 'left';

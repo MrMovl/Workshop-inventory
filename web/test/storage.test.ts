@@ -43,6 +43,21 @@ describe('boxes and items', () => {
     expect(await getItem(db, item)).toEqual({ ...itemBefore, amount: 4 });
   });
 
+  it('leaves an entry alone that got the id of another one in an import', async () => {
+    const db = newDb();
+    const box = await createBox(db, { name: 'A' });
+    const item = await createItem(db, { boxId: box, name: 'x' });
+    await expect(updateBox(db, box, { name: 'B' }, '2020-01-01 00:00:00')).rejects.toMatchObject({ reason: 'notFound' });
+    await expect(updateItem(db, item, { name: 'y' }, '2020-01-01 00:00:00')).rejects.toMatchObject({ reason: 'notFound' });
+    await deleteItem(db, item, '2020-01-01 00:00:00');
+    await deleteBox(db, box, '2020-01-01 00:00:00');
+    expect(await getBox(db, box)).toMatchObject({ name: 'A' });
+    const stored = await getItem(db, item);
+    expect(stored).toMatchObject({ name: 'x' });
+    await updateItem(db, item, { name: 'y' }, stored?.createdAt);
+    expect(await getItem(db, item)).toMatchObject({ name: 'y' });
+  });
+
   it('refuses bad input and stores nothing', async () => {
     const db = newDb();
     const box = await createBox(db, { name: 'A' });

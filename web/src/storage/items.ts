@@ -1,5 +1,5 @@
 import { bumpRevision } from './changes';
-import { checkAmount, checkDescription, checkName } from './check';
+import { checkAmount, checkDescription, checkName, isOther } from './check';
 import type { ShelfDb } from './db';
 import { readPhoto } from './photos';
 import { toCreatedAt } from './time';
@@ -65,7 +65,11 @@ export async function createItem(db: ShelfDb, input: ItemInput): Promise<number>
   });
 }
 
-export async function updateItem(db: ShelfDb, id: number, patch: Partial<ItemInput>): Promise<void> {
+/**
+ * Changes the given fields. An import in another tab can give the id to a different item: with
+ * `createdAt`, that one counts as not found.
+ */
+export async function updateItem(db: ShelfDb, id: number, patch: Partial<ItemInput>, createdAt?: string): Promise<void> {
   const changes: Partial<Item> = {};
   if (patch.boxId !== undefined) changes.boxId = patch.boxId;
   if (patch.name !== undefined) changes.name = checkName(patch.name);
@@ -74,7 +78,7 @@ export async function updateItem(db: ShelfDb, id: number, patch: Partial<ItemInp
   const photo = patch.photo ? await readPhoto(patch.photo) : patch.photo;
   await db.transaction('rw', db.items, db.boxes, db.photos, db.meta, async () => {
     const item = await db.items.get(id);
-    if (!item) throw new StorageError('notFound', `item ${id}`);
+    if (!item || isOther(item, createdAt)) throw new StorageError('notFound', `item ${id}`);
     if (changes.boxId !== undefined) await requireBox(db, changes.boxId);
     if (photo !== undefined) {
       if (item.photoId !== null) await db.photos.delete(item.photoId);
@@ -89,11 +93,11 @@ export function moveItem(db: ShelfDb, id: number, boxId: number): Promise<void> 
   return updateItem(db, id, { boxId });
 }
 
-/** Deletes an item and its photo. */
-export async function deleteItem(db: ShelfDb, id: number): Promise<void> {
+/** Deletes an item and its photo. `createdAt` as in updateItem. */
+export async function deleteItem(db: ShelfDb, id: number, createdAt?: string): Promise<void> {
   await db.transaction('rw', db.items, db.photos, db.meta, async () => {
     const item = await db.items.get(id);
-    if (!item) return;
+    if (!item || isOther(item, createdAt)) return;
     if (item.photoId !== null) await db.photos.delete(item.photoId);
     await db.items.delete(id);
     await bumpRevision(db);

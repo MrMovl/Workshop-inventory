@@ -1,4 +1,5 @@
 import { type FormEvent, useRef, useState } from 'react';
+import { changedFields, isChanged } from '../forms';
 import { useI18n } from '../i18n';
 import { paths, router, showsDeleted, useLeaveGuard } from '../router';
 import { type Box, createBox, db, deleteBox, getBox, LIMITS, listItemsOfBox, updateBox, useLive } from '../storage';
@@ -21,22 +22,18 @@ export function BoxFormScreen({ id }: { id: number | null }) {
 
 function BoxForm({ box }: { box: Box | null }) {
   const { t } = useI18n();
-  const [name, setName] = useState(box?.name ?? '');
-  const [description, setDescription] = useState(box?.description ?? '');
-  const [categoryId, setCategoryId] = useState(box?.categoryId ?? null);
+  const start = { name: box?.name ?? '', description: box?.description ?? '', categoryId: box?.categoryId ?? null, photo: undefined };
+  const [name, setName] = useState(start.name);
+  const [description, setDescription] = useState(start.description);
+  const [categoryId, setCategoryId] = useState(start.categoryId);
   const [photo, setPhoto] = useState<PhotoChange>();
   const [photoBusy, setPhotoBusy] = useState(false);
   const [checked, setChecked] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const { busy, error, setError, run } = useAction();
   const form = useRef<HTMLFormElement>(null);
-  useLeaveGuard(
-    photoBusy ||
-      photo !== undefined ||
-      name !== (box?.name ?? '') ||
-      description !== (box?.description ?? '') ||
-      categoryId !== (box?.categoryId ?? null),
-  );
+  const values = { name, description, categoryId, photo };
+  useLeaveGuard(photoBusy || isChanged<typeof values>(start, values));
 
   const save = (event: FormEvent) => {
     event.preventDefault();
@@ -48,7 +45,7 @@ function BoxForm({ box }: { box: Box | null }) {
     const page = router.getPath();
     void run(async () => {
       const input = { name, description, categoryId, ...(photo !== undefined && { photo }) };
-      if (box) await updateBox(db, box.id, input);
+      if (box) await updateBox(db, box.id, changedFields(input, start, values), box.createdAt);
       const id = box?.id ?? (await createBox(db, input));
       showToast(t('common.saved', { name: name.trim() }));
       if (!router.finish(page)) return 'left';
@@ -63,7 +60,7 @@ function BoxForm({ box }: { box: Box | null }) {
     run(async () => {
       const page = router.getPath();
       const itemIds = (await listItemsOfBox(db, box.id)).map((item) => item.id);
-      await deleteBox(db, box.id);
+      await deleteBox(db, box.id, box.createdAt);
       showToast(t('common.deleted', { name: box.name }));
       if (router.finish(page)) router.backPast((path) => showsDeleted(path, { boxId: box.id, itemIds }));
       return 'left';

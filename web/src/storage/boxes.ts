@@ -1,5 +1,5 @@
 import { bumpRevision } from './changes';
-import { checkDescription, checkName } from './check';
+import { checkDescription, checkName, isOther } from './check';
 import type { ShelfDb } from './db';
 import { readPhoto } from './photos';
 import { toCreatedAt } from './time';
@@ -53,7 +53,11 @@ export async function createBox(db: ShelfDb, input: BoxInput): Promise<number> {
   });
 }
 
-export async function updateBox(db: ShelfDb, id: number, patch: Partial<BoxInput>): Promise<void> {
+/**
+ * Changes the given fields. An import in another tab can give the id to a different box: with
+ * `createdAt`, that one counts as not found.
+ */
+export async function updateBox(db: ShelfDb, id: number, patch: Partial<BoxInput>, createdAt?: string): Promise<void> {
   const changes: Partial<Box> = {};
   if (patch.name !== undefined) changes.name = checkName(patch.name);
   if (patch.description !== undefined) changes.description = checkDescription(patch.description);
@@ -61,7 +65,7 @@ export async function updateBox(db: ShelfDb, id: number, patch: Partial<BoxInput
   const photo = patch.photo ? await readPhoto(patch.photo) : patch.photo;
   await db.transaction('rw', db.boxes, db.categories, db.photos, db.meta, async () => {
     const box = await db.boxes.get(id);
-    if (!box) throw new StorageError('notFound', `box ${id}`);
+    if (!box || isOther(box, createdAt)) throw new StorageError('notFound', `box ${id}`);
     await requireCategory(db, changes.categoryId ?? null);
     if (photo !== undefined) {
       if (box.photoId !== null) await db.photos.delete(box.photoId);
@@ -72,11 +76,11 @@ export async function updateBox(db: ShelfDb, id: number, patch: Partial<BoxInput
   });
 }
 
-/** Deletes a box with its items and all their photos. */
-export async function deleteBox(db: ShelfDb, id: number): Promise<void> {
+/** Deletes a box with its items and all their photos. `createdAt` as in updateBox. */
+export async function deleteBox(db: ShelfDb, id: number, createdAt?: string): Promise<void> {
   await db.transaction('rw', db.boxes, db.items, db.photos, db.meta, async () => {
     const box = await db.boxes.get(id);
-    if (!box) return;
+    if (!box || isOther(box, createdAt)) return;
     const items = await db.items.where('boxId').equals(id).toArray();
     const photoIds = [box, ...items].flatMap((row) => row.photoId ?? []);
     await db.photos.bulkDelete(photoIds);

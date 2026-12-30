@@ -18,6 +18,17 @@ export function stepAmount(text: string, step: 1 | -1): string {
   return Number.isSafeInteger(next) && next >= 1 ? String(next) : text;
 }
 
+/** Whether the user has changed anything in a form. */
+export function isChanged<T extends object>(start: T, values: T): boolean {
+  return (Object.keys(start) as (keyof T)[]).some((key) => values[key] !== start[key]);
+}
+
+/** The fields of `input` that the user has changed, so saving leaves alone what another tab changed meanwhile. */
+export function changedFields<I extends object>(input: I, start: Record<keyof I, unknown>, values: Record<keyof I, unknown>): Partial<I> {
+  const keys = Object.keys(input) as (keyof I)[];
+  return Object.fromEntries(keys.filter((key) => values[key] !== start[key]).map((key) => [key, input[key]])) as Partial<I>;
+}
+
 /** The message for an error while saving. */
 export function errorKey(error: unknown): MessageKey {
   if (isQuotaError(error)) return 'common.storageFull';
