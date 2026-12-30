@@ -133,7 +133,6 @@ main:focus { outline: none; }
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
-  overflow-wrap: break-word;
   cursor: pointer;
 }
 .btn:active { background: var(--paper-deep); }
@@ -240,6 +239,7 @@ textarea.input { min-height: 88px; resize: vertical; }
 .card { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--card); }
 .notice { display: grid; justify-items: start; gap: 12px; padding: 16px; border: 1px solid var(--accent); border-radius: var(--radius-lg); background: var(--accent-soft); }
 .notice-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 14px; border-color: var(--line); font-size: 15px; }
+.notice-row .btn { flex: none; }
 .steps { display: grid; gap: 8px; padding-left: 22px; }
 .steps .icon { width: 20px; height: 20px; vertical-align: -4px; color: var(--accent-text); }
 .empty { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 420px; margin: 0 auto; padding: 24px 8px; color: var(--ink-muted); text-align: center; }
@@ -275,6 +275,7 @@ textarea.input { min-height: 88px; resize: vertical; }
 /* Above the buttons at the bottom of a page, and above the keyboard. */
 .toast-area { position: fixed; z-index: 20; inset: 0 16px auto; display: flex; align-items: flex-end; justify-content: center; height: var(--visible-height, 100dvh); padding-bottom: calc(88px + env(safe-area-inset-bottom)); pointer-events: none; }
 .toast { max-width: 480px; padding: 10px 16px; border-radius: var(--radius-md); background: var(--ok); color: #fff; font-weight: 600; }
+.toast-area:has(+ .banner) { padding-bottom: calc(216px + env(safe-area-inset-bottom)); }
 
 .banner {
   position: fixed;
