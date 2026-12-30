@@ -15,6 +15,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       },
       t: (key, params) => translate(lang, key, params),
       count: (key, count) => translate(lang, `${key}.${count === 1 ? 'one' : 'other'}`, { count }),
+      dateTime: (date) => new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' }).format(date),
     }),
     [lang],
   );

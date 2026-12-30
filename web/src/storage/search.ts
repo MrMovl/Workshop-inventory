@@ -20,6 +20,12 @@ export async function search(db: ShelfDb, query: string, opts: { includeBoxes?: 
   return results;
 }
 
+/** The rows whose name or description contains the text, matches in the name first. All rows without a text. */
+export function filterByText<T extends { name: string; description: string }>(rows: readonly T[], query: string): T[] {
+  const needle = fold(query.trim());
+  return needle ? matches(rows, needle) : [...rows];
+}
+
 /** Composed form, so an "ü" typed on one device finds an "u" plus dots from another. */
 const fold = (text: string) => text.normalize('NFC').toLowerCase();
 

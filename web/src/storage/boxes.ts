@@ -18,6 +18,10 @@ export function listBoxes(db: ShelfDb): Promise<Box[]> {
   return db.boxes.orderBy('createdAt').reverse().toArray();
 }
 
+export function countBoxes(db: ShelfDb): Promise<number> {
+  return db.boxes.count();
+}
+
 /** Boxes for the picker: those that got an item most recently first, then the newest. */
 export async function recentBoxes(db: ShelfDb, limit = 10): Promise<Box[]> {
   return db.transaction('r', db.boxes, db.items, async () => {
