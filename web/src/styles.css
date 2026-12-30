@@ -133,6 +133,7 @@ main:focus { outline: none; }
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
+  overflow-wrap: break-word;
   cursor: pointer;
 }
 .btn:active { background: var(--paper-deep); }

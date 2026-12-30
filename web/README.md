@@ -25,6 +25,9 @@ folder up when its packages are not installed.
 - `src/backup`: export and import in the Android app's version 1 format, and the backup reminder.
 - `src/platform`: photos, saving files, installation, persistent storage, updates, version.
 - `src/i18n`: German and English texts. `en.ts` defines the keys.
+- `src/router`: hash routes. `Router.ts` keeps the way back and holds it while a form has unsaved input.
+- `src/screens`: the pages. `src/ui`: parts they share.
+- `src/config.ts`: address of the Impressum page. While empty, no link is shown.
 - `public`: icons, made once from `../assets/icon.png`.
 - `test`: tests, with an Android backup in `test/fixtures`.
 

@@ -87,7 +87,7 @@ function InstallText({ way, hasData, children }: InstallTextProps) {
           </p>
           <ol className="steps">
             <li>
-              {t('install.iosStep1')} <Icon name="share" />
+              <Icon name="share" /> {t('install.iosStep1')}
             </li>
             <li>{t('install.iosStep2')}</li>
             <li>{t('install.iosStep3')}</li>

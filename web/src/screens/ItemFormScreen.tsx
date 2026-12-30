@@ -43,6 +43,7 @@ function ItemForm({ item, startBoxId }: { item: Item | null; startBoxId: number 
     boxId: startBoxId,
   });
   const [values, setValues] = useState(start);
+  const [round, setRound] = useState(0);
   const [checked, setChecked] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [dialog, setDialog] = useState<'box' | 'delete' | null>(null);
@@ -75,6 +76,7 @@ function ItemForm({ item, startBoxId }: { item: Item | null; startBoxId: number 
         return 'left';
       }
       const next: Values = { name: '', amount: '1', description: '', photo: undefined, boxId };
+      setRound((n) => n + 1);
       setStart(next);
       setValues(next);
       setChecked(false);
@@ -122,7 +124,14 @@ function ItemForm({ item, startBoxId }: { item: Item | null; startBoxId: number 
         />
         <BoxField boxId={values.boxId} missing={checked && values.boxId === null} onOpen={() => setDialog('box')} />
         <AmountField value={values.amount} onChange={(text) => set({ amount: text })} wrong={checked && amount === null} />
-        <PhotoField storedId={item?.photoId ?? null} value={values.photo} onChange={(photo) => set({ photo })} busy={photoBusy} onBusy={setPhotoBusy} />
+        <PhotoField
+          key={round}
+          storedId={item?.photoId ?? null}
+          value={values.photo}
+          onChange={(photo) => set({ photo })}
+          busy={photoBusy}
+          onBusy={setPhotoBusy}
+        />
         <TextArea
           label={t('item.description')}
           placeholder={t('item.descriptionPlaceholder')}
