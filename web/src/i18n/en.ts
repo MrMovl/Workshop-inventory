@@ -3,7 +3,6 @@ export const en = {
   'app.error': 'Something went wrong. Please reload the app.',
   'app.reload': 'Reload',
 
-  'common.ok': 'OK',
   'common.save': 'Save',
   'common.saving': 'Saving…',
   'common.cancel': 'Cancel',

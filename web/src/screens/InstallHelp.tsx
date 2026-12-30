@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useState, useSyncExternalStore } from 'react';
 import { useI18n } from '../i18n';
 import { canPromptInstall, isIos, isStandalone, promptInstall, subscribeInstall, wasInstalled } from '../platform/install';
 import { Icon } from '../ui/Icon';
@@ -39,17 +39,18 @@ export function InstallCard({ hasData }: { hasData: boolean }) {
   return (
     <section className="notice">
       <h2>{t('install.title')}</h2>
-      <InstallText way={way} hasData={hasData} />
-      <button
-        type="button"
-        className="btn"
-        onClick={() => {
-          rememberDismissed();
-          setDismissed(true);
-        }}
-      >
-        {t('common.later')}
-      </button>
+      <InstallText way={way} hasData={hasData}>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            rememberDismissed();
+            setDismissed(true);
+          }}
+        >
+          {t('common.later')}
+        </button>
+      </InstallText>
     </section>
   );
 }
@@ -67,7 +68,14 @@ export function InstallSection({ hasData }: { hasData: boolean }) {
   );
 }
 
-function InstallText({ way, hasData }: { way: 'ios' | 'prompt' | 'menu'; hasData: boolean }) {
+interface InstallTextProps {
+  way: 'ios' | 'prompt' | 'menu';
+  hasData: boolean;
+  /** Another button. */
+  children?: ReactNode;
+}
+
+function InstallText({ way, hasData, children }: InstallTextProps) {
   const { t } = useI18n();
   return (
     <>
@@ -86,12 +94,15 @@ function InstallText({ way, hasData }: { way: 'ios' | 'prompt' | 'menu'; hasData
           </ol>
         </>
       )}
-      {way === 'prompt' && (
-        <button type="button" className="btn btn-primary" onClick={() => void promptInstall()}>
-          {t('install.button')}
-        </button>
-      )}
       {way === 'menu' && <p>{t('install.menu')}</p>}
+      <div className="button-row">
+        {way === 'prompt' && (
+          <button type="button" className="btn btn-primary" onClick={() => void promptInstall()}>
+            {t('install.button')}
+          </button>
+        )}
+        {children}
+      </div>
     </>
   );
 }

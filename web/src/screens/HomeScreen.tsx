@@ -3,7 +3,7 @@ import { isBackupReminderDue } from '../backup';
 import { byName } from '../forms';
 import { useI18n } from '../i18n';
 import { Link, paths, useScrollRestore } from '../router';
-import { type Box, db, itemCounts, listBoxes, listCategories, recentItems, search, useLive } from '../storage';
+import { type Box, db, itemCounts, listBoxes, listCategories, recentItems, search as findEntries, useLive } from '../storage';
 import { closeKeyboardOnEnter } from '../ui/Field';
 import { Icon } from '../ui/Icon';
 import { BoxRow, ItemWithBoxRow } from '../ui/rows';
@@ -13,9 +13,15 @@ const RECENT = 5;
 /** More results than anyone reads; the rest waits behind a button. */
 const RESULTS = 50;
 
-export function HomeScreen({ query, onQuery }: { query: string; onQuery: (query: string) => void }) {
+export interface Search {
+  query: string;
+  /** All results instead of the first ones. */
+  showAll: boolean;
+}
+
+export function HomeScreen({ search, onSearch }: { search: Search; onSearch: (search: Search) => void }) {
   const { t } = useI18n();
-  const searching = query.trim() !== '';
+  const query = search.query.trim();
   return (
     <main className="screen">
       <header className="home-head">
@@ -24,8 +30,8 @@ export function HomeScreen({ query, onQuery }: { query: string; onQuery: (query:
           <Icon name="settings" />
         </Link>
       </header>
-      <SearchField query={query} onQuery={onQuery} />
-      <div className="content">{searching ? <Results query={query.trim()} /> : <Overview />}</div>
+      <SearchField query={search.query} onQuery={(text) => onSearch({ query: text, showAll: false })} />
+      <div className="content">{query ? <Results query={query} showAll={search.showAll} onShowAll={() => onSearch({ ...search, showAll: true })} /> : <Overview />}</div>
       <div className="bottom button-row">
         <Link to={paths.newBox} className="btn">
           <Icon name="plus" />
@@ -101,12 +107,11 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Results({ query }: { query: string }) {
+function Results({ query, showAll, onShowAll }: { query: string; showAll: boolean; onShowAll: () => void }) {
   const { t, count } = useI18n();
   // The results of the previous text stay until the new ones are there, so the text comes along.
-  const found = useLive(async () => ({ results: await search(db, query), query }), [query]);
+  const found = useLive(async () => ({ results: await findEntries(db, query), query }), [query]);
   const info = useBoxInfo();
-  const [allFor, setAllFor] = useState('');
   useScrollRestore(found !== undefined && info !== undefined);
   if (!found || !info) return null;
 
@@ -114,7 +119,7 @@ function Results({ query }: { query: string }) {
   const items = results.filter((result) => result.type === 'item');
   const boxes = results.filter((result) => result.type === 'box');
   const summary = [items.length > 0 && count('count.items', items.length), boxes.length > 0 && count('count.boxes', boxes.length)];
-  const shown = allFor === query ? items : items.slice(0, RESULTS);
+  const shown = showAll ? items : items.slice(0, RESULTS);
   return (
     <>
       <p role="status" className={results.length === 0 ? 'empty' : 'sr-only'}>
@@ -128,7 +133,7 @@ function Results({ query }: { query: string }) {
         </Section>
       )}
       {shown.length < items.length && (
-        <button type="button" className="btn btn-wide" onClick={() => setAllFor(query)}>
+        <button type="button" className="btn btn-wide" onClick={onShowAll}>
           {t('home.showAll', { count: items.length })}
         </button>
       )}

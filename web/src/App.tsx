@@ -3,7 +3,7 @@ import { useI18n } from './i18n';
 import { isForm, parseRoute, type Route, router, useIsHeld, usePath } from './router';
 import { BoxFormScreen } from './screens/BoxFormScreen';
 import { BoxScreen } from './screens/BoxScreen';
-import { HomeScreen } from './screens/HomeScreen';
+import { HomeScreen, type Search } from './screens/HomeScreen';
 import { ItemFormScreen } from './screens/ItemFormScreen';
 import { ItemScreen } from './screens/ItemScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -16,10 +16,10 @@ export function App() {
   const path = usePath();
   const route = parseRoute(path);
   // Kept here so the results are still there after a look at one of them.
-  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState<Search>({ query: '', showAll: false });
   return (
     <>
-      {route.name === 'home' ? <HomeScreen query={query} onQuery={setQuery} /> : <Page key={path} route={route} />}
+      {route.name === 'home' ? <HomeScreen search={search} onSearch={setSearch} /> : <Page key={path} route={route} />}
       <LeaveDialog />
       <Toast />
       <UpdateBanner hidden={isForm(route)} />

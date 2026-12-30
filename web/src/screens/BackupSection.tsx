@@ -6,7 +6,6 @@ import { saveJsonFile } from '../platform/files';
 import { countBoxes, countItems, db, useLive } from '../storage';
 import { ConfirmDialog } from '../ui/Dialog';
 import { ErrorText } from '../ui/Field';
-import { showToast } from '../ui/toast';
 
 type Status = { busy?: MessageKey; info?: MessageKey; error?: MessageKey };
 
@@ -64,7 +63,6 @@ export function BackupSection() {
     try {
       await replaceAll(db, backup);
       setStatus({ info: 'backup.imported' });
-      showToast(t('backup.imported'));
     } catch (e) {
       setStatus({ error: errorKey(e) === 'common.storageFull' ? 'backup.importFull' : 'backup.importFailed' });
     }

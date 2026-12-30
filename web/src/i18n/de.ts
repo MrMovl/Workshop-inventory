@@ -6,7 +6,6 @@ export const de: Record<MessageKey, string> = {
   'app.error': 'Da ist etwas schiefgegangen. Bitte lade die App neu.',
   'app.reload': 'Neu laden',
 
-  'common.ok': 'OK',
   'common.save': 'Speichern',
   'common.saving': 'Speichert…',
   'common.cancel': 'Abbrechen',
