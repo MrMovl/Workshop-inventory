@@ -5,10 +5,12 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { I18nProvider } from './i18n/I18nProvider';
 import { initInstallPrompt } from './platform/install';
 import { ensurePersistentStorage } from './platform/persist';
+import { trackVisibleHeight } from './platform/viewport';
 import { db } from './storage';
 import './styles.css';
 
 initInstallPrompt();
+trackVisibleHeight();
 void ensurePersistentStorage(db).catch(() => undefined);
 
 const root = document.getElementById('root');

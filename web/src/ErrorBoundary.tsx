@@ -12,8 +12,11 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
   override render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <main className="app" role="alert">
-        {translate(loadLang(), 'app.error')}
+      <main className="empty">
+        <p role="alert">{translate(loadLang(), 'app.error')}</p>
+        <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
+          {translate(loadLang(), 'app.reload')}
+        </button>
       </main>
     );
   }

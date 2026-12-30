@@ -1,20 +1,66 @@
+import { useState } from 'react';
 import { useI18n } from './i18n';
-import { appVersion } from './platform/version';
-import { countItems, db, useLive } from './storage';
+import { isForm, parseRoute, type Route, router, useIsHeld, usePath } from './router';
+import { BoxFormScreen } from './screens/BoxFormScreen';
+import { BoxScreen } from './screens/BoxScreen';
+import { HomeScreen } from './screens/HomeScreen';
+import { ItemFormScreen } from './screens/ItemFormScreen';
+import { ItemScreen } from './screens/ItemScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
+import { ConfirmDialog } from './ui/Dialog';
+import { NotFoundScreen } from './ui/Screen';
+import { Toast } from './ui/toast';
 import { UpdateBanner } from './UpdateBanner';
 
-/** A shell that proves everything runs. The screens replace the content of <main>. */
 export function App() {
-  const { t, count } = useI18n();
-  const items = useLive(() => countItems(db), []);
+  const path = usePath();
+  const route = parseRoute(path);
+  // Kept here so the results are still there after a look at one of them.
+  const [query, setQuery] = useState('');
   return (
     <>
-      <main className="app">
-        <h1>ShelfMate</h1>
-        <p>{items === undefined ? t('app.loading') : count('count.items', items)}</p>
-        <p>{t('settings.version', { version: appVersion() ?? 'dev' })}</p>
-      </main>
-      <UpdateBanner />
+      {route.name === 'home' ? <HomeScreen query={query} onQuery={setQuery} /> : <Page key={path} route={route} />}
+      <LeaveDialog />
+      <Toast />
+      <UpdateBanner hidden={isForm(route)} />
     </>
+  );
+}
+
+function Page({ route }: { route: Exclude<Route, { name: 'home' }> }) {
+  switch (route.name) {
+    case 'box':
+      return <BoxScreen id={route.id} />;
+    case 'boxNew':
+      return <BoxFormScreen id={null} />;
+    case 'boxEdit':
+      return <BoxFormScreen id={route.id} />;
+    case 'item':
+      return <ItemScreen id={route.id} />;
+    case 'itemNew':
+      return <ItemFormScreen id={null} boxId={route.boxId} />;
+    case 'itemEdit':
+      return <ItemFormScreen id={route.id} boxId={null} />;
+    case 'settings':
+      return <SettingsScreen />;
+    case 'notFound':
+      return <NotFoundScreen />;
+  }
+}
+
+/** Asks before unsaved input is lost. */
+function LeaveDialog() {
+  const { t } = useI18n();
+  if (!useIsHeld()) return null;
+  return (
+    <ConfirmDialog
+      title={t('leave.title')}
+      confirm={t('leave.discard')}
+      cancel={t('leave.stay')}
+      onConfirm={() => router.discard()}
+      onCancel={() => router.stay()}
+    >
+      <p>{t('leave.text')}</p>
+    </ConfirmDialog>
   );
 }

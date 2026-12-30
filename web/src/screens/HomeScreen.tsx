@@ -1,0 +1,217 @@
+import { type ReactNode, useEffect, useState } from 'react';
+import { isBackupReminderDue } from '../backup';
+import { byName } from '../forms';
+import { useI18n } from '../i18n';
+import { Link, paths, useScrollRestore } from '../router';
+import { type Box, db, itemCounts, listBoxes, listCategories, recentItems, search, useLive } from '../storage';
+import { closeKeyboardOnEnter } from '../ui/Field';
+import { Icon } from '../ui/Icon';
+import { BoxRow, ItemWithBoxRow } from '../ui/rows';
+import { InstallCard } from './InstallHelp';
+
+const RECENT = 5;
+/** More results than anyone reads; the rest waits behind a button. */
+const RESULTS = 50;
+
+export function HomeScreen({ query, onQuery }: { query: string; onQuery: (query: string) => void }) {
+  const { t } = useI18n();
+  const searching = query.trim() !== '';
+  return (
+    <main className="screen">
+      <header className="home-head">
+        <h1>ShelfMate</h1>
+        <Link to={paths.settings} className="icon-btn" aria-label={t('nav.settings')}>
+          <Icon name="settings" />
+        </Link>
+      </header>
+      <SearchField query={query} onQuery={onQuery} />
+      <div className="content">{searching ? <Results query={query.trim()} /> : <Overview />}</div>
+      <div className="bottom button-row">
+        <Link to={paths.newBox} className="btn">
+          <Icon name="plus" />
+          {t('nav.newBox')}
+        </Link>
+        <Link to={paths.newItem()} className="btn btn-primary">
+          <Icon name="plus" />
+          {t('nav.newItem')}
+        </Link>
+      </div>
+    </main>
+  );
+}
+
+function SearchField({ query, onQuery }: { query: string; onQuery: (query: string) => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="search" role="search">
+      <Icon name="search" />
+      <input
+        className="input"
+        type="search"
+        aria-label={t('home.search')}
+        placeholder={t('home.searchPlaceholder')}
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        enterKeyHint="search"
+        value={query}
+        onKeyDown={closeKeyboardOnEnter}
+        onChange={(event) => {
+          onQuery(event.target.value);
+          window.scrollTo(0, 0);
+        }}
+      />
+      {query && (
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={t('home.clearSearch')}
+          onClick={(event) => {
+            onQuery('');
+            event.currentTarget.parentElement?.querySelector('input')?.focus();
+          }}
+        >
+          <Icon name="close" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** What a box row needs besides the box. */
+function useBoxInfo() {
+  return useLive(async () => {
+    const [counts, categories] = await Promise.all([itemCounts(db), listCategories(db)]);
+    return { counts, categories: new Map(categories.map((category) => [category.id, category])) };
+  }, []);
+}
+
+function BoxRows({ boxes, info }: { boxes: readonly Box[]; info: NonNullable<ReturnType<typeof useBoxInfo>> }) {
+  return boxes.map((box) => (
+    <BoxRow key={box.id} box={box} items={info.counts.get(box.id) ?? 0} category={info.categories.get(box.categoryId ?? 0)} />
+  ));
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h2 className="section-title">{title}</h2>
+      <ul className="list">{children}</ul>
+    </section>
+  );
+}
+
+function Results({ query }: { query: string }) {
+  const { t, count } = useI18n();
+  // The results of the previous text stay until the new ones are there, so the text comes along.
+  const found = useLive(async () => ({ results: await search(db, query), query }), [query]);
+  const info = useBoxInfo();
+  const [allFor, setAllFor] = useState('');
+  useScrollRestore(found !== undefined && info !== undefined);
+  if (!found || !info) return null;
+
+  const { results } = found;
+  const items = results.filter((result) => result.type === 'item');
+  const boxes = results.filter((result) => result.type === 'box');
+  const summary = [items.length > 0 && count('count.items', items.length), boxes.length > 0 && count('count.boxes', boxes.length)];
+  const shown = allFor === query ? items : items.slice(0, RESULTS);
+  return (
+    <>
+      <p role="status" className={results.length === 0 ? 'empty' : 'sr-only'}>
+        {results.length === 0 ? t('home.noResults', { query: found.query }) : summary.filter(Boolean).join(', ')}
+      </p>
+      {items.length > 0 && (
+        <Section title={`${t('home.items')} (${items.length})`}>
+          {shown.map((item) => (
+            <ItemWithBoxRow key={item.id} item={item} />
+          ))}
+        </Section>
+      )}
+      {shown.length < items.length && (
+        <button type="button" className="btn btn-wide" onClick={() => setAllFor(query)}>
+          {t('home.showAll', { count: items.length })}
+        </button>
+      )}
+      {boxes.length > 0 && (
+        <Section title={`${t('home.boxes')} (${boxes.length})`}>
+          <BoxRows boxes={boxes} info={info} />
+        </Section>
+      )}
+    </>
+  );
+}
+
+function Overview() {
+  const { t, lang } = useI18n();
+  const boxes = useLive(() => listBoxes(db), []);
+  const recent = useLive(() => recentItems(db, RECENT), []);
+  const info = useBoxInfo();
+  const ready = boxes !== undefined && recent !== undefined && info !== undefined;
+  useScrollRestore(ready);
+  if (!ready) return null;
+
+  const isEmpty = boxes.length === 0;
+  return (
+    <>
+      <InstallCard hasData={!isEmpty} />
+      {isEmpty ? (
+        <FirstSteps />
+      ) : (
+        <>
+          <BackupReminder />
+          <Section title={`${t('home.boxes')} (${boxes.length})`}>
+            <BoxRows boxes={byName(boxes, lang)} info={info} />
+          </Section>
+          {recent.length > 0 && (
+            <Section title={t('home.recent')}>
+              {recent.map((item) => (
+                <ItemWithBoxRow key={item.id} item={item} />
+              ))}
+            </Section>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+function FirstSteps() {
+  const { t } = useI18n();
+  return (
+    <div className="empty">
+      <span className="empty-icon">
+        <Icon name="box" />
+      </span>
+      <h2>{t('home.emptyTitle')}</h2>
+      <p>{t('home.emptyText')}</p>
+      <Link to={paths.newBox} className="btn btn-primary">
+        {t('home.emptyAction')}
+      </Link>
+      <Link to={paths.settings} className="btn btn-quiet">
+        {t('home.emptyRestore')}
+      </Link>
+    </div>
+  );
+}
+
+function BackupReminder() {
+  const { t } = useI18n();
+  const [due, setDue] = useState(false);
+  useEffect(() => {
+    let closed = false;
+    isBackupReminderDue(db).then(
+      (value) => closed || setDue(value),
+      () => undefined,
+    );
+    return () => void (closed = true);
+  }, []);
+  if (!due) return null;
+  return (
+    <div className="notice notice-row">
+      <span>{t('backup.reminder')}</span>
+      <Link to={paths.settings} className="btn">
+        {t('backup.reminderAction')}
+      </Link>
+    </div>
+  );
+}
