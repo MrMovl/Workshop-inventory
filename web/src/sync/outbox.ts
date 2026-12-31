@@ -27,6 +27,13 @@ export async function isMarkingComplete(db: ShelfDb): Promise<boolean> {
   return (await db.meta.get(MARKED_REVISION))?.value === (await getRevision(db));
 }
 
+/** When the oldest change that is not completely on the server was made, or null if there is none. */
+export async function getPendingSince(db: ShelfDb): Promise<number | null> {
+  let since: number | null = null;
+  await db.outbox.each(({ updatedAt }) => void (since = Math.min(since ?? updatedAt, updatedAt)));
+  return since;
+}
+
 /** Call inside a transaction, when every record that differs from the server has its mark. */
 export async function setMarkingComplete(db: ShelfDb): Promise<void> {
   await db.meta.put({ key: MARKED_REVISION, value: await getRevision(db) });

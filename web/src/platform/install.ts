@@ -67,8 +67,8 @@ export function isIos(): boolean {
   return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 }
 
-/** iOS has no install prompt, so we show "Share, Add to Home Screen" (install.iosSteps) instead. */
-export function shouldShowIosHint(): boolean {
+/** In a browser on an iPhone. The app on the home screen has its own data, apart from the browser's. */
+export function isIosBrowser(): boolean {
   return isIos() && !isStandalone();
 }
 

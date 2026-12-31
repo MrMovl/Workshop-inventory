@@ -39,7 +39,7 @@ export function errorKey(error: unknown): MessageKey {
 }
 
 /** Dexie may wrap the browser's error, also in an AbortError. */
-function isQuotaError(error: unknown, depth = 0): boolean {
+export function isQuotaError(error: unknown, depth = 0): boolean {
   if (typeof error !== 'object' || error === null || depth > 3) return false;
   const { name, inner } = error as { name?: unknown; inner?: unknown };
   return name === 'QuotaExceededError' || isQuotaError(inner, depth + 1);
