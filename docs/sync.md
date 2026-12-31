@@ -71,6 +71,15 @@ speaks gives 410 `outdated`.
 
 Photos are uploaded before the change that names them. Accepting a change whose photo is missing is fine.
 
+Details:
+
+- MB and KB count in 1024. More than 200 changes or 500 hashes give 413. A `limit` over 200 counts as 200.
+- A page of changes may be shorter than `limit`, as it also ends at about 1 MB. Follow `more`, not the count.
+- `activate` with a `seq` ahead of the space, and a known `uid` under another `kind`, give 400 `invalid`.
+- Any call can answer 429 `tooMany` with `Retry-After`, or 500 `internal`.
+- A full space still accepts deletions.
+- Tombstones stay for good; only the old content goes.
+
 ## Keeping and removing
 
 - Replaced and deleted versions stay in the history for 30 days, then go.

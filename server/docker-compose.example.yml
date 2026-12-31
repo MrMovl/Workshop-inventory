@@ -1,0 +1,24 @@
+services:
+  shelfmate-server:
+    image: shelfmate-server:0.1.0
+    restart: unless-stopped
+    # Only for the web server on this machine. It sets X-Real-IP, which the rate limits rely on.
+    ports:
+      - '127.0.0.1:3000:3000'
+    volumes:
+      - shelfmate-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+volumes:
+  shelfmate-data:
+    name: shelfmate-data

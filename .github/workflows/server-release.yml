@@ -1,0 +1,76 @@
+name: Server release
+
+# Tags for the sync service start with server-v (web-v* is the web app, v* the mobile app).
+on:
+  push:
+    tags: ['server-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: Tag must be on main
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          status=$(gh api "repos/${{ github.repository }}/compare/main...${{ github.sha }}" --jq .status)
+          [ "$status" = "identical" ] || [ "$status" = "behind" ] || { echo "Tag is not on main ($status)"; exit 1; }
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Tag must match server/package.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [ "$TAG" = "server-v$version" ] || { echo "Tag $TAG does not match version $version"; exit 1; }
+          echo "IMAGE=shelfmate-server:$version" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: docker build --platform linux/amd64 -t "$IMAGE" .
+      - run: scripts/smoke-test.sh "$IMAGE"
+      - name: Package
+        run: |
+          set -o pipefail
+          docker save "$IMAGE" | gzip > ../server-image.tar.gz
+          cd ..
+          sha256sum server-image.tar.gz > server-image.tar.gz.sha256
+          cat server-image.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-image
+          path: |
+            server-image.tar.gz
+            server-image.tar.gz.sha256
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-image
+      - name: Check hash
+        run: sha256sum -c server-image.tar.gz.sha256
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" server-image.tar.gz server-image.tar.gz.sha256 --title "$TAG" --generate-notes --verify-tag --repo "${{ github.repository }}"
