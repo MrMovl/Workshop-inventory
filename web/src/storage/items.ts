@@ -1,4 +1,4 @@
-import { bumpRevision } from './changes';
+import { changed, deleted, recordChanges, touch } from './changes';
 import { checkAmount, checkDescription, checkName, isOther } from './check';
 import type { ShelfDb } from './db';
 import { readPhoto } from './photos';
@@ -57,11 +57,12 @@ export async function createItem(db: ShelfDb, input: ItemInput): Promise<number>
   const description = checkDescription(input.description ?? '');
   const amount = checkAmount(input.amount ?? 1);
   const photo = input.photo ? await readPhoto(input.photo) : null;
-  return db.transaction('rw', db.items, db.boxes, db.photos, db.meta, async () => {
+  return db.transaction('rw', db.items, db.boxes, db.photos, db.meta, db.outbox, async () => {
     await requireBox(db, boxId);
     const photoId = photo ? await db.photos.add(photo) : null;
-    await bumpRevision(db);
-    return db.items.add({ boxId, name, description, amount, photoId, createdAt: toCreatedAt(new Date()) });
+    const sync = touch();
+    await recordChanges(db, [changed('item', sync)]);
+    return db.items.add({ boxId, name, description, amount, photoId, createdAt: toCreatedAt(new Date()), ...sync });
   });
 }
 
@@ -76,7 +77,7 @@ export async function updateItem(db: ShelfDb, id: number, patch: Partial<ItemInp
   if (patch.description !== undefined) changes.description = checkDescription(patch.description);
   if (patch.amount !== undefined) changes.amount = checkAmount(patch.amount);
   const photo = patch.photo ? await readPhoto(patch.photo) : patch.photo;
-  await db.transaction('rw', db.items, db.boxes, db.photos, db.meta, async () => {
+  await db.transaction('rw', db.items, db.boxes, db.photos, db.meta, db.outbox, async () => {
     const item = await db.items.get(id);
     if (!item || isOther(item, createdAt)) throw new StorageError('notFound', `item ${id}`);
     if (changes.boxId !== undefined) await requireBox(db, changes.boxId);
@@ -84,8 +85,9 @@ export async function updateItem(db: ShelfDb, id: number, patch: Partial<ItemInp
       if (item.photoId !== null) await db.photos.delete(item.photoId);
       changes.photoId = photo ? await db.photos.add(photo) : null;
     }
-    await db.items.update(id, changes);
-    await bumpRevision(db);
+    const sync = touch(item);
+    await db.items.update(id, { ...changes, ...sync });
+    await recordChanges(db, [changed('item', sync)]);
   });
 }
 
@@ -95,12 +97,12 @@ export function moveItem(db: ShelfDb, id: number, boxId: number): Promise<void> 
 
 /** Deletes an item and its photo. `createdAt` as in updateItem. */
 export async function deleteItem(db: ShelfDb, id: number, createdAt?: string): Promise<void> {
-  await db.transaction('rw', db.items, db.photos, db.meta, async () => {
+  await db.transaction('rw', db.items, db.photos, db.meta, db.outbox, async () => {
     const item = await db.items.get(id);
     if (!item || isOther(item, createdAt)) return;
     if (item.photoId !== null) await db.photos.delete(item.photoId);
     await db.items.delete(id);
-    await bumpRevision(db);
+    await recordChanges(db, [deleted('item', item)]);
   });
 }
 

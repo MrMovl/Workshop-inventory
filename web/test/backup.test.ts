@@ -34,8 +34,9 @@ describe('export and import', () => {
 
     const content = async (db: ShelfDb) => {
       const { categories, boxes, items } = await dump(db);
-      const plain = (row: object) => ({ ...row, photoId: undefined });
-      return { categories, boxes: boxes.map(plain), items: items.map(plain) };
+      // Imported records are new ones for sync.
+      const plain = (row: object) => ({ ...row, photoId: undefined, uid: undefined, updatedAt: undefined });
+      return { categories: categories.map(plain), boxes: boxes.map(plain), items: items.map(plain) };
     };
     expect(await content(to)).toEqual(await content(from));
     const boxPhoto = await getPhoto(to, (await getBox(to, box))!.photoId!);

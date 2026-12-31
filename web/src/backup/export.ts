@@ -37,13 +37,13 @@ export async function createBackup(db: ShelfDb, now = new Date()): Promise<Creat
 
     parts.push(`{"version":${BACKUP_VERSION},"exportedAt":${JSON.stringify(exportedAt)}`);
     parts.push(',"categories":[');
-    (await db.categories.toArray()).forEach(addRow);
+    for (const [i, { uid, updatedAt, ...category }] of (await db.categories.toArray()).entries()) addRow(category, i);
     parts.push('],"boxes":[');
-    for (const [i, { photoId, ...box }] of (await db.boxes.toArray()).entries()) {
+    for (const [i, { photoId, uid, updatedAt, ...box }] of (await db.boxes.toArray()).entries()) {
       addRow({ ...box, ...(await photoFields('box', box.id, photoId)) }, i);
     }
     parts.push('],"items":[');
-    for (const [i, { photoId, ...item }] of (await db.items.toArray()).entries()) {
+    for (const [i, { photoId, uid, updatedAt, ...item }] of (await db.items.toArray()).entries()) {
       addRow({ ...item, ...(await photoFields('item', item.id, photoId)) }, i);
     }
     parts.push(']}');
