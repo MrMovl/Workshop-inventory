@@ -10,6 +10,7 @@ import { ErrorText, TextField } from '../ui/Field';
 import { Icon } from '../ui/Icon';
 import { Screen } from '../ui/Screen';
 import { showToast } from '../ui/toast';
+import { BackupMessage } from './BackupMessage';
 import { InstallSection } from './InstallHelp';
 import { ScanDialog } from './ScanDialog';
 import { codeProblem, connectError, hasEnded, isSetUp, type Message } from './syncText';
@@ -24,7 +25,8 @@ type Phase =
   | { name: 'working'; session: ConnectSession; progress: PullProgress | null }
   /** Can be tried again with the same answer. */
   | { name: 'failed'; session: ConnectSession; error: Message }
-  | { name: 'done'; result: ConnectResult };
+  /** `isNew`: neither side had boxes or items. */
+  | { name: 'done'; result: ConnectResult; isNew: boolean };
 
 const START: Phase = { name: 'input' };
 
@@ -88,18 +90,20 @@ export function ConnectScreen() {
 
   const finish = async (session: ConnectSession): Promise<void> => {
     setPhase({ name: 'working', session, progress: null });
+    const { boxes, items } = session.device;
+    const isNew = session.situation === 'spaceEmpty' && boxes + items === 0;
     try {
       const onProgress = (progress: PullProgress) => mounted.current && open.current === session && setPhase({ name: 'working', session, progress });
       const result = await session.finish({ replaceDevice: session.situation === 'bothHaveData', onProgress });
       if (!mounted.current) return;
       open.current = null;
-      setPhase({ name: 'done', result });
+      setPhase({ name: 'done', result, isNew });
     } catch (e) {
       if (!mounted.current) return;
       if (isSyncError(e, 'cancelled')) return setPhase(START);
       if (isSyncError(e, 'deviceChanged', 'spaceChanged')) {
         // The summaries are new. Without a question it can go on at once, but not in circles.
-        const changed = e.reason === 'deviceChanged' ? 'connect.deviceChanged' : 'connect.spaceChanged';
+        const changed = e.reason === 'deviceChanged' ? 'connect.deviceChanged' : session.space.unusable ? 'connect.spacePartly' : 'connect.spaceChanged';
         return setPhase(session.situation === 'bothHaveData' ? { name: 'ask', session, changed } : { name: 'failed', session, error: { key: changed } });
       }
       if (isSyncError(e, 'unauthorized', 'inactive', 'connected')) {
@@ -155,11 +159,14 @@ export function ConnectScreen() {
         return (
           <Step title={t('connect.failedTitle')}>
             <ErrorText>{t(phase.error.key, phase.error.params)}</ErrorText>
+            <Unusable session={phase.session} />
             <p>{t('connect.unchanged')}</p>
             <div className="stack">
-              <button type="button" className="btn btn-primary" onClick={() => void finish(phase.session)}>
-                {t('connect.retry')}
-              </button>
+              {phase.error.key !== 'connect.error.unreadable' && (
+                <button type="button" className="btn btn-primary" onClick={() => void finish(phase.session)}>
+                  {t('connect.retry')}
+                </button>
+              )}
               <button type="button" className="btn" onClick={() => cancel(phase.session)}>
                 {t('common.cancel')}
               </button>
@@ -167,7 +174,7 @@ export function ConnectScreen() {
           </Step>
         );
       case 'done':
-        return <Done result={phase.result} />;
+        return <Done result={phase.result} isNew={phase.isNew} />;
     }
   }
 }
@@ -283,9 +290,9 @@ function Question({ session, changed, onReplace, onCancel }: QuestionProps) {
           {space.lastChangeAt !== null && <span className="hint">{t('connect.lastChange', { date: dateTime(new Date(space.lastChangeAt)) })}</span>}
         </dd>
       </dl>
+      <Unusable session={session} />
       <p>{t('connect.askBackup')}</p>
-      <p role="status">{(status.busy ?? status.info) && t(status.busy ?? status.info ?? 'app.loading')}</p>
-      <ErrorText>{status.error && t(status.error)}</ErrorText>
+      <BackupMessage status={status} />
       <div className="stack">
         <button type="button" className="btn btn-primary" disabled={isBusy} onClick={() => void exportNow()}>
           {t(isReady ? 'backup.share' : 'backup.export')}
@@ -299,6 +306,12 @@ function Question({ session, changed, onReplace, onCancel }: QuestionProps) {
       </div>
     </Step>
   );
+}
+
+/** How much of the space this device can't take over, once that is known. */
+function Unusable({ session: { space } }: { session: ConnectSession }) {
+  const { t } = useI18n();
+  return space.unusable ? <p>{t('connect.unusable', { count: space.unusable })}</p> : null;
 }
 
 function Working({ progress, onCancel }: { progress: PullProgress | null; onCancel: () => void }) {
@@ -328,11 +341,11 @@ function Working({ progress, onCancel }: { progress: PullProgress | null; onCanc
   );
 }
 
-function Done({ result: { source, skipped } }: { result: ConnectResult }) {
+function Done({ result: { source, skipped }, isNew }: { result: ConnectResult; isNew: boolean }) {
   const { t } = useI18n();
   return (
     <Step title={t('connect.doneTitle')}>
-      <p>{t(source === 'device' ? 'connect.doneDevice' : 'connect.doneSpace')}</p>
+      <p>{t(isNew ? 'connect.doneNew' : source === 'device' ? 'connect.doneDevice' : 'connect.doneSpace')}</p>
       {skipped.items > 0 && <p>{t('connect.skippedItems', { count: skipped.items })}</p>}
       {skipped.unreadable > 0 && <p>{t('connect.skippedUnreadable', { count: skipped.unreadable })}</p>}
       {skipped.photos > 0 && <p>{t('connect.skippedPhotos', { count: skipped.photos })}</p>}

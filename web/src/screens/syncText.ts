@@ -46,6 +46,7 @@ const CONNECT_ERRORS: Partial<Record<SyncErrorReason, MessageKey>> = {
   outdated: 'connect.error.outdated',
   unauthorized: 'connect.error.ended',
   inactive: 'connect.error.ended',
+  unreadable: 'connect.error.unreadable',
   unsupported: 'connect.error.unsupported',
   connected: 'connect.error.connected',
 };

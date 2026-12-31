@@ -74,6 +74,7 @@ describe('errors while connecting', () => {
     expect(key('unreachable')).toBe('connect.error.unreachable');
     expect(key('outdated')).toBe('connect.error.outdated');
     expect(key('unauthorized')).toBe('connect.error.ended');
+    expect(key('unreadable')).toBe('connect.error.unreadable');
     expect(key('invalid')).toBe('connect.error.failed');
     expect(connectError(new DOMException('', 'QuotaExceededError'), isQuotaError).key).toBe('connect.error.storageFull');
     expect(connectError(new Error('x'), isQuotaError).key).toBe('connect.error.failed');

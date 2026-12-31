@@ -5,7 +5,7 @@ import { useI18n } from '../i18n';
 import { countBoxes, countItems, db, reconnect, useLive } from '../storage';
 import { useSyncStatus } from '../sync';
 import { ConfirmDialog } from '../ui/Dialog';
-import { ErrorText } from '../ui/Field';
+import { BackupMessage } from './BackupMessage';
 import { isSetUp } from './syncText';
 import { useBackupExport } from './useBackupExport';
 
@@ -52,8 +52,7 @@ export function BackupSection() {
       <p>
         <strong>{last === undefined ? ' ' : last ? t('backup.last', { date: dateTime(last) }) : t('backup.never')}</strong>
       </p>
-      <p role="status">{(status.busy ?? status.info) && t(status.busy ?? status.info ?? 'app.loading')}</p>
-      <ErrorText>{status.error && t(status.error)}</ErrorText>
+      <BackupMessage status={status} />
       {status.detail && <p className="hint">{t('backup.errorDetail', { detail: status.detail })}</p>}
       <div className="stack">
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void exportNow()}>

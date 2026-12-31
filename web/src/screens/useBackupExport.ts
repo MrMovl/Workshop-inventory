@@ -8,6 +8,8 @@ export type BackupStatus = {
   busy?: MessageKey;
   info?: MessageKey;
   error?: MessageKey;
+  /** How many photos are not in the saved file, because this device can't read them any more. */
+  missingPhotos?: number;
   /** Where the problem in a file is, for bug reports. */
   detail?: string;
 };
@@ -25,13 +27,14 @@ export function useBackupExport() {
       return setStatus({ info: 'backup.ready' });
     }
     setReady(null);
+    const { missingPhotos } = backup;
     if (result === 'cancelled') return setStatus({ info: 'backup.cancelled' });
     try {
       await recordBackupSaved(db, backup);
-      setStatus({ info: 'backup.saved' });
+      setStatus({ info: 'backup.saved', missingPhotos });
     } catch {
       // The file is safe, only its date is not stored.
-      setStatus({ info: 'backup.savedNoDate' });
+      setStatus({ info: 'backup.savedNoDate', missingPhotos });
     }
   };
 
