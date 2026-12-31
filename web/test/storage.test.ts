@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createBox, createCategory, createItem, deleteBox, deleteCategory, deleteItem, getBox, getItem, getPhoto,
-  itemCounts, listBoxes, listCategories, listItemsOfBox, moveItem, recentBoxes, recentItems, search, type ShelfDb,
+  itemCounts, listBoxes, listCategories, listItemsOfBox, moveItem, recentItems, search, type ShelfDb,
   updateBox, updateCategory, updateItem,
 } from '../src/storage';
 import { bytes, JPEG, newDb, photo, PNG, WEBP } from './helpers';
@@ -160,7 +160,6 @@ describe('lists and search', () => {
     expect((await listBoxes(db)).map((b) => b.id)).toEqual([empty, cables, green]);
     expect((await listItemsOfBox(db, green)).map((i) => i.id)).toEqual([nails, screws]);
     expect(await recentItems(db, 2)).toMatchObject([{ id: nails, boxName: 'Grüne Box' }, { id: usb, boxId: cables, boxName: 'Kabel' }]);
-    expect((await recentBoxes(db)).map((b) => b.id)).toEqual([green, cables, empty]);
   });
 
   it('finds text in names and descriptions of items and boxes, ignoring case', async () => {

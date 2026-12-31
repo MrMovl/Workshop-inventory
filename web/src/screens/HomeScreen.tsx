@@ -3,7 +3,7 @@ import { isBackupReminderDue } from '../backup';
 import { byName } from '../forms';
 import { useI18n } from '../i18n';
 import { Link, paths, useScrollRestore } from '../router';
-import { type Box, db, itemCounts, listBoxes, listCategories, recentItems, search as findEntries, useLive } from '../storage';
+import { type Box, db, filterByText, itemCounts, listBoxes, listCategories, recentItems, search as findEntries, useLive } from '../storage';
 import { closeKeyboardOnEnter } from '../ui/Field';
 import { Icon } from '../ui/Icon';
 import { BoxRow, ItemWithBoxRow } from '../ui/rows';
@@ -108,22 +108,26 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function Results({ query, showAll, onShowAll }: { query: string; showAll: boolean; onShowAll: () => void }) {
-  const { t, count } = useI18n();
+  const { t, lang, count } = useI18n();
   // The results of the previous text stay until the new ones are there, so the text comes along.
-  const found = useLive(async () => ({ results: await findEntries(db, query), query }), [query]);
+  const found = useLive(async () => {
+    const [items, boxes] = await Promise.all([findEntries(db, query, { includeBoxes: false }), listBoxes(db)]);
+    return { items: items.filter((result) => result.type === 'item'), boxes, query };
+  }, [query]);
   const info = useBoxInfo();
   useScrollRestore(found !== undefined && info !== undefined);
   if (!found || !info) return null;
 
-  const { results } = found;
-  const items = results.filter((result) => result.type === 'item');
-  const boxes = results.filter((result) => result.type === 'box');
+  const { items } = found;
+  // Matches in the name first, each group alphabetical.
+  const boxes = filterByText(byName(found.boxes, lang), found.query);
+  const isEmpty = items.length + boxes.length === 0;
   const summary = [items.length > 0 && count('count.items', items.length), boxes.length > 0 && count('count.boxes', boxes.length)];
   const shown = showAll ? items : items.slice(0, RESULTS);
   return (
     <>
-      <p role="status" className={results.length === 0 ? 'empty' : 'sr-only'}>
-        {results.length === 0 ? t('home.noResults', { query: found.query }) : summary.filter(Boolean).join(', ')}
+      <p role="status" className={isEmpty ? 'empty' : 'sr-only'}>
+        {isEmpty ? t('home.noResults', { query: found.query }) : summary.filter(Boolean).join(', ')}
       </p>
       {items.length > 0 && (
         <Section title={`${t('home.items')} (${items.length})`}>

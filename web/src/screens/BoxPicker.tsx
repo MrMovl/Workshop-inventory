@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { byName } from '../forms';
 import { useI18n } from '../i18n';
-import { type Box, createBox, db, filterByText, LIMITS, recentBoxes, useLive } from '../storage';
+import { type Box, createBox, db, filterByText, LIMITS, listBoxes, useLive } from '../storage';
 import { Dialog } from '../ui/Dialog';
 import { ErrorText, TextField } from '../ui/Field';
 import { Icon } from '../ui/Icon';
@@ -12,17 +13,17 @@ interface Props {
   onClose: () => void;
 }
 
-/** Chooses a box, last used first, or creates one by its name without leaving the form. */
+/** Chooses a box from an alphabetical list, or creates one by its name without leaving the form. */
 export function BoxPicker({ currentId, onPick, onClose }: Props) {
-  const { t } = useI18n();
-  const boxes = useLive(() => recentBoxes(db, Infinity), []);
+  const { t, lang } = useI18n();
+  const boxes = useLive(() => listBoxes(db), []);
   const [text, setText] = useState('');
   const { busy, error, run } = useAction();
   if (!boxes) return null;
 
   const isFirst = boxes.length === 0;
   const name = text.trim();
-  const matches = filterByText(boxes, text);
+  const matches = filterByText(byName(boxes, lang), text);
   const canCreate = name !== '' && !matches.some((box) => box.name.toLowerCase() === name.toLowerCase());
   const create = () =>
     run(async () => {

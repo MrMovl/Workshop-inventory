@@ -54,4 +54,14 @@ describe('lists', () => {
     expect(filterByText(rows, ' BOX 2').map((row) => row.name)).toEqual(['box 2', 'Zangen']);
     expect(filterByText(rows, '')).toHaveLength(4);
   });
+
+  it('keeps matches in the name first and each group alphabetical', () => {
+    const boxes = [
+      { name: 'Zangen', description: 'in der Kiste' },
+      { name: 'Kiste 10', description: '' },
+      { name: 'Bohrer', description: 'neben der Kiste' },
+      { name: 'Kiste 2', description: '' },
+    ];
+    expect(filterByText(byName(boxes, 'de'), 'kiste').map((box) => box.name)).toEqual(['Kiste 2', 'Kiste 10', 'Bohrer', 'Zangen']);
+  });
 });
