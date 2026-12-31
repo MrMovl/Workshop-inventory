@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { backUp } from '../src/backup.ts';
 import { runCommand } from '../src/cli.ts';
 import { sha256 } from '../src/secrets.ts';
 import { DAY } from '../src/store.ts';
-import { box, deleted, item, jpeg, MB, startService, START, tempDir } from './helper.ts';
+import { box, deleted, item, jpeg, MB, startService, START, tempDir, type Service } from './helper.ts';
 
 const CLI = join(import.meta.dirname, '../src/cli.ts');
 
@@ -14,7 +16,8 @@ const CLI = join(import.meta.dirname, '../src/cli.ts');
 function tool(dataDir: string, now: () => number = Date.now) {
   return async (...args: string[]): Promise<string> => {
     const lines: string[] = [];
-    await runCommand(args, { dataDir, quota: 1024 * MB, minFree: 0, now }, (line) => lines.push(line));
+    const code = await runCommand(args, { dataDir, quota: 1024 * MB, minFree: 0, now }, (line) => lines.push(line));
+    if (code) lines.push(`Exit code ${code}`);
     return lines.join('\n');
   };
 }
@@ -22,6 +25,14 @@ function tool(dataDir: string, now: () => number = Date.now) {
 async function setUp(t: TestContext) {
   const service = await startService(t);
   return { service, run: tool(service.dataDir, () => service.clock.now) };
+}
+
+type Client = ReturnType<Service['client']>;
+
+/** Sends photos, each named by a box. */
+async function addPhotos(device: Pick<Client, 'put' | 'push'>, ...texts: string[]): Promise<void> {
+  for (const text of texts) await device.put(jpeg(text));
+  await device.push(...texts.map((text) => box(text, START, undefined, sha256(jpeg(text)))));
 }
 
 const codeIn = (output: string) => /^Code: ([0-9A-Z-]{23})$/m.exec(output)![1]!;
@@ -145,9 +156,9 @@ test('backup and restore bring everything back', async (t) => {
   await active.push(box('Before', START, undefined, sha256(photo)));
   const target = join(tempDir(t), 'backup');
   assert.equal(await run('backup', target), 'Backup done: 1 photos, 1 of them new.');
-  assert.deepEqual(readdirSync(target).sort(), ['photos', 'shelfmate.db']);
+  assert.deepEqual(readdirSync(target).sort(), ['backup.lock', 'photos', 'shelfmate.db']);
   assert.equal(statSync(target).mode & 0o777, 0o700);
-  for (const file of ['shelfmate.db', `photos/${sha256(photo)}`]) {
+  for (const file of ['backup.lock', 'shelfmate.db', `photos/${sha256(photo)}`]) {
     assert.equal(statSync(join(target, file)).mode & 0o777, 0o600);
   }
 
@@ -159,9 +170,8 @@ test('backup and restore bring everything back', async (t) => {
   const dataDir = join(tempDir(t), 'data');
   await tool(dataDir)('restore-backup', target);
   const restored = await startService(t, { dataDir });
-  const old = restored.client(active.token);
   // It must not go on writing as if nothing were missing.
-  assert.equal((await old.status()).body.active, false);
+  assert.equal((await restored.client(active.token).status()).status, 401);
   const device = await restored.device(code);
   const { changes } = (await device.read()).body;
   assert.deepEqual(changes.map((change: any) => change.data.name), ['Before']);
@@ -170,25 +180,128 @@ test('backup and restore bring everything back', async (t) => {
   assert.equal((await device.push(box())).body.seq, 2);
 });
 
-test('backup copes with photos that vanish, and tells of lost ones', async (t) => {
+test('a backup checks the photos it already has', async (t) => {
   const { service, run } = await setUp(t);
   const { active } = await service.space();
-  await active.put(jpeg('gone'));
-  await active.put(jpeg('damaged'));
-  await active.put(jpeg('here'));
+  const target = tempDir(t);
+  await addPhotos(active, 'good', 'rotten');
+  await run('backup', target);
+  const rotten = join(target, 'photos', sha256(jpeg('rotten')));
+  writeFileSync(rotten, 'x');
+  assert.equal(await run('backup', target), 'Backup done: 2 photos, 1 of them new.');
+  assert.deepEqual(readFileSync(rotten), jpeg('rotten'));
+});
+
+test('a backup finishes without lost photos, and tells of them', async (t) => {
+  const { service, run } = await setUp(t);
+  const { active } = await service.space();
+  await addPhotos(active, 'gone', 'damaged', 'here');
+  await active.put(jpeg('unused'));
   const target = tempDir(t);
   await run('backup', target);
 
-  rmSync(join(service.store.photoDir, sha256(jpeg('gone'))));
-  writeFileSync(join(service.store.photoDir, sha256(jpeg('damaged'))), 'x');
-  const fresh = tempDir(t);
-  assert.match(await run('backup', fresh), /^Backup done: 1 photos, 1 of them new\.\nWarning: 2 photos/);
-  assert.deepEqual(readdirSync(join(fresh, 'photos')), [sha256(jpeg('here'))]);
+  const live = (text: string) => join(service.store.photoDir, sha256(jpeg(text)));
+  rmSync(live('gone'));
+  writeFileSync(live('damaged'), 'x');
+  // Nothing names this one, so nobody misses it.
+  rmSync(live('unused'));
+  const lost = 'Warning: 2 photos are missing or damaged in the source.\nExit code 2';
 
-  // What no snapshot needs any more leaves the backup too.
-  service.store.run('DELETE FROM photos WHERE hash <> ?', sha256(jpeg('here')));
-  assert.equal(await run('backup', target), 'Backup done: 1 photos, 0 of them new.');
-  assert.deepEqual(readdirSync(join(target, 'photos')), [sha256(jpeg('here'))]);
+  // The good copies stay, also those that no longer have a place in the snapshot.
+  service.store.run('DELETE FROM photos WHERE hash = ?', sha256(jpeg('unused')));
+  assert.equal(await run('backup', target), `Backup done: 3 photos, 0 of them new.\n${lost}`);
+  assert.equal(readdirSync(join(target, 'photos')).length, 4);
+
+  const fresh = tempDir(t);
+  assert.equal(await run('backup', fresh), `Backup done: 1 photos, 1 of them new.\n${lost}`);
+  assert.deepEqual(readdirSync(join(fresh, 'photos')), [sha256(jpeg('here'))]);
+  assert.match(await tool(join(tempDir(t), 'data'))('restore-backup', fresh), /^Restored 1 photos .*\nExit code 2$/s);
+
+  // Deletions wait until all is well again.
+  await active.put(jpeg('gone'));
+  await active.put(jpeg('damaged'));
+  assert.equal(await run('backup', target), 'Backup done: 3 photos, 0 of them new.');
+  assert.equal(readdirSync(join(target, 'photos')).length, 3);
+});
+
+test('a photo that clean-up removes during a backup is not lost', async (t) => {
+  const { service } = await setUp(t);
+  const { active } = await service.space();
+  await active.put(jpeg('unused'));
+  await addPhotos(active, 'deleted');
+  const target = tempDir(t);
+  // Right after the snapshot, before the first photo is copied.
+  const { store } = service;
+  const backup = backUp(store, service.dataDir, target);
+  store.run('DELETE FROM records');
+  store.run('DELETE FROM photos');
+  for (const name of readdirSync(store.photoDir)) rmSync(join(store.photoDir, name));
+  assert.deepEqual(await backup, { photos: 0, copied: 0, lost: 0 });
+});
+
+test('a good backup is not replaced by nothing', async (t) => {
+  const { service, run } = await setUp(t);
+  const { active } = await service.space();
+  await addPhotos(active, 'photo');
+  const target = tempDir(t);
+  await run('backup', target);
+  const files = () => [readdirSync(target), readdirSync(join(target, 'photos')), readFileSync(join(target, 'shelfmate.db'))];
+  const before = files();
+
+  const empty = join(tempDir(t), 'data');
+  const commands = [['backup', target], ['list'], ['devices', '1'], ['delete-space', '1', '--yes']];
+  for (const args of commands) await assert.rejects(tool(empty)(...args), /There is no shelfmate\.db in DATA_DIR/);
+  assert.equal(existsSync(empty), false);
+
+  // A service that started with the wrong folder has a database, but no spaces.
+  const other = await startService(t);
+  await assert.rejects(tool(other.dataDir)('backup', target), /--allow-empty/);
+  assert.deepEqual(files(), before);
+  assert.equal(await tool(other.dataDir)('backup', target, '--allow-empty'), 'Backup done: 0 photos, 0 of them new.');
+  assert.deepEqual(readdirSync(join(target, 'photos')), []);
+  assert.equal(await tool(other.dataDir)('backup', target), 'Backup done: 0 photos, 0 of them new.');
+
+  writeFileSync(join(target, 'shelfmate.db'), 'unreadable');
+  await assert.rejects(tool(other.dataDir)('backup', target), /--allow-empty/);
+  assert.equal(await run('backup', target), 'Backup done: 1 photos, 1 of them new.');
+});
+
+test('a restore does not bring back revoked devices', async (t) => {
+  const { service, run } = await setUp(t);
+  const { code } = await service.space();
+  const revoked = await service.device(code);
+  const target = tempDir(t);
+  await run('backup', target);
+  const dataDir = join(tempDir(t), 'data');
+  assert.match(await tool(dataDir)('restore-backup', target), /run new-code/);
+  const restored = await startService(t, { dataDir });
+  const device = restored.client(revoked.token);
+  assert.equal((await device.read()).status, 401);
+  assert.equal((await device.activate(0)).status, 401);
+});
+
+test('only one backup at a time writes into a folder', async (t) => {
+  const { service, run } = await setUp(t);
+  const { active } = await service.space();
+  await addPhotos(active, 'photo');
+  const target = tempDir(t);
+  // Another process that holds the lock and is then killed.
+  const script = `
+    const db = new (require('node:sqlite').DatabaseSync)(process.argv[1]);
+    db.exec('BEGIN EXCLUSIVE');
+    console.log('locked');
+    setInterval(() => {}, 1000);`;
+  const other = spawn(process.execPath, ['-e', script, join(target, 'backup.lock')]);
+  t.after(() => other.kill('SIGKILL'));
+  await once(other.stdout, 'data');
+  await assert.rejects(run('backup', target), /Another backup into this folder is running/);
+  assert.ok(!readdirSync(target).some((name) => name.startsWith('shelfmate.db')));
+  other.kill('SIGKILL');
+  await once(other, 'exit');
+  assert.equal(await run('backup', target), 'Backup done: 1 photos, 1 of them new.');
+
+  const both = await Promise.allSettled([run('backup', target), run('backup', target)]);
+  assert.deepEqual(both.map(({ status }) => status), ['fulfilled', 'rejected']);
 });
 
 test('backup and restore refuse the wrong folders', async (t) => {

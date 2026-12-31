@@ -42,7 +42,7 @@ Environment variables, all optional. There are no secrets.
 | `PORT` | 3000 | |
 | `DATA_DIR` | `/data` | Database and photos. The only folder the service writes to |
 | `QUOTA_MB` | 1024 | For each space: photos and records with their history |
-| `MIN_FREE_MB` | 1024 | With less free space on the disk, nothing more is taken in |
+| `MIN_FREE_MB` | 1024 | With less free space on the disk, nothing more is taken in and `/healthz` answers 503 |
 
 ## Install
 
@@ -77,7 +77,7 @@ Environment variables, all optional. There are no secrets.
    ```
 
    `X-Real-IP` must be set there: attempts to connect are limited by it. Without it, all
-   clients share one limit. The port must not be reachable from outside, or anyone could make it up.
+   clients share one limit and can lock each other out. The port must not be reachable from outside, or anyone could make it up.
    If the web server keeps an access log, consider leaving out `/api/*`.
 4. Make a space and enter its code in the app:
 
@@ -103,8 +103,10 @@ To go back, do the same with the old version.
 | `revoke-device <device>` | Disconnects a device. Its data stays on it |
 | `restore-space <space> <time> --yes` | Back to a time in the last 30 days, such as `2026-05-01T18:00:00Z`. All devices must connect again |
 | `delete-space <space> --yes` | Deletes everything of a space |
-| `backup <folder>` | See below |
+| `backup <folder> [--allow-empty]` | See below |
 | `restore-backup <folder>` | See below |
+
+Exit codes: 0 done, 1 not done, 2 backup or restore done, but photos are missing or damaged.
 
 If a code got into the wrong hands: `new-code`, then `devices` and `revoke-device`.
 
@@ -119,8 +121,11 @@ docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
   shelfmate-server:0.1.0 node src/cli.ts backup /backup
 ```
 
-The folder then holds a consistent database and its photos. The next run copies only new photos and
-removes those no longer needed. The folder is always the latest state, so let your usual backup keep
+The folder then holds a consistent database and its photos. The next run checks the photos that are
+there, copies new and damaged ones and removes those no longer needed. Exit code 2 means that the
+service has lost photos; the backup is done then, but removes nothing. A backup with spaces is not
+replaced by one without any, unless told so with `--allow-empty`. Only one backup at a time can write
+into a folder. The folder is always the latest state, so let your usual backup keep
 older ones. It contains everything in clear text: encrypt it before it leaves the machine.
 
 To restore, stop the service and use a new, empty volume:
@@ -132,6 +137,11 @@ docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
   shelfmate-server:0.1.0 node src/cli.ts restore-backup /backup
 ```
 
-Then put the name of the new volume into `docker-compose.yml` and start again. Codes still work, but all
-devices must connect again, because the restored data lacks what they sent after the backup. If a
-device has newer data than the backup, make a new space for it: into an empty space, the app sends everything it has.
+Then:
+
+1. Put the name of the new volume into `docker-compose.yml` **and into the backup job**, and start again.
+   A job that still reads the old volume would go on saving the old data over the backup.
+2. If a code was replaced after the backup was made, the old one is valid again: run `new-code` for that space.
+3. Connect all devices again. Their tokens are not restored, as the data lacks what they sent after the
+   backup. If a device has newer data than the backup, make a new space for it: into an empty space, the
+   app sends everything it has.

@@ -1,10 +1,12 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { backUp, restoreBackup, type BackupResult } from './backup.ts';
 import { readConfig, type Config } from './config.ts';
 import { sweepFiles } from './photos.ts';
 import { summary } from './records.ts';
 import { changeCode, createSpace, deleteSpace, removeDevice, restoreSpace } from './spaces.ts';
-import { Store } from './store.ts';
+import { DB_FILE, Store } from './store.ts';
 
 const USAGE = `Usage: node src/cli.ts <command>
 
@@ -16,10 +18,14 @@ const USAGE = `Usage: node src/cli.ts <command>
   restore-space <space> <time> --yes   Put a space back to a time in the last 30 days,
                                        such as 2026-05-01T18:00:00Z. All devices must connect again
   delete-space <space> --yes           Delete a space with its history and photos
-  backup <folder>                      Write a backup, also while the server runs
+  backup <folder> [--allow-empty]      Write a backup, also while the server runs. Without the flag, a
+                                       backup with spaces is not replaced by one without any
   restore-backup <folder>              Fill the empty DATA_DIR from a backup, with the server stopped
 
-<space> and <device> are the numbers from list and devices.`;
+<space> and <device> are the numbers from list and devices.
+Exit codes: 0 done, 1 not done, 2 backup or restore done, but photos are missing or damaged.`;
+
+const PHOTOS_LOST = 2;
 
 /** The number of arguments of each command. */
 const COMMANDS: Record<string, number> = {
@@ -34,13 +40,17 @@ const COMMANDS: Record<string, number> = {
   'restore-backup': 1,
 };
 
-/** Runs one command. Throws an Error with a message for the operator if it cannot. */
+/** Runs one command and returns the exit code. Throws an Error with a message for the operator if it cannot. */
 export async function runCommand(
   args: string[],
   config: Omit<Config, 'port'>,
   print: (line: string) => void,
-): Promise<void> {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { yes: { type: 'boolean' } } });
+): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { yes: { type: 'boolean' }, 'allow-empty': { type: 'boolean' } },
+  });
   const [command = '', first = '', second = ''] = positionals;
   if (!Object.hasOwn(COMMANDS, command) || positionals.length !== COMMANDS[command]! + 1) throw new Error(USAGE);
   const confirm = (what: string) => {
@@ -50,11 +60,15 @@ export async function runCommand(
   // Before the store is opened, as that would put files into the empty folder.
   if (command === 'restore-backup') {
     const result = await restoreBackup(first, config.dataDir);
-    print(`Restored ${result.photos - result.lost} photos and the database. All devices must connect again.`);
-    printLost(result, print);
-    return;
+    print(`Restored ${result.photos} photos and the database. All devices must connect again.`);
+    print('Codes replaced since the backup are valid again. If there were any, run new-code now.');
+    return reportLost(result, print);
   }
 
+  // Any other command with the wrong folder would find nothing and go on as if that were right.
+  if (command !== 'create-space' && !existsSync(join(config.dataDir, DB_FILE))) {
+    throw new Error(`There is no ${DB_FILE} in DATA_DIR (${config.dataDir})`);
+  }
   const store = new Store(config);
   try {
     switch (command) {
@@ -122,12 +136,12 @@ export async function runCommand(
         break;
       }
       case 'backup': {
-        const result = await backUp(store, config.dataDir, first);
-        print(`Backup done: ${result.photos - result.lost} photos, ${result.copied} of them new.`);
-        printLost(result, print);
-        break;
+        const result = await backUp(store, config.dataDir, first, values['allow-empty']);
+        print(`Backup done: ${result.photos} photos, ${result.copied} of them new.`);
+        return reportLost(result, print);
       }
     }
+    return 0;
   } finally {
     store.close();
   }
@@ -150,8 +164,10 @@ function requireSpace(store: Store, id: number): void {
   if (!store.get('SELECT 1 FROM spaces WHERE id = ?', id)) throw new Error('No such space');
 }
 
-function printLost({ lost }: BackupResult, print: (line: string) => void): void {
-  if (lost) print(`Warning: ${lost} photos are missing or damaged.`);
+function reportLost({ lost }: BackupResult, print: (line: string) => void): number {
+  if (!lost) return 0;
+  print(`Warning: ${lost} photos are missing or damaged in the source.`);
+  return PHOTOS_LOST;
 }
 
 function number(text: string): number {
@@ -175,7 +191,7 @@ function time(ms: number | null): string {
 if (import.meta.main) {
   process.umask(0o077);
   try {
-    await runCommand(process.argv.slice(2), readConfig(process.env), console.log);
+    process.exitCode = await runCommand(process.argv.slice(2), readConfig(process.env), console.log);
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

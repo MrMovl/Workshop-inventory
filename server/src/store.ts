@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite';
 import { openDb, transaction } from './db.ts';
 
+export const DB_FILE = 'shelfmate.db';
 export const DAY = 24 * 60 * 60 * 1000;
 /** How long old versions and unused photos are kept. */
 export const KEEP = 30 * DAY;
@@ -35,7 +36,7 @@ export class Store {
     this.photoDir = join(options.dataDir, 'photos');
     this.tempDir = join(options.dataDir, 'tmp');
     for (const dir of [options.dataDir, this.photoDir, this.tempDir]) mkdirSync(dir, { recursive: true, mode: 0o700 });
-    this.db = openDb(join(options.dataDir, 'shelfmate.db'));
+    this.db = openDb(join(options.dataDir, DB_FILE));
   }
 
   get<Row>(sql: string, ...values: SQLInputValue[]): Row | undefined {
