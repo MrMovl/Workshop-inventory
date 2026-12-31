@@ -7,11 +7,13 @@ export type Route =
   | { name: 'item'; id: number }
   | { name: 'itemEdit'; id: number }
   | { name: 'settings' }
+  | { name: 'connect' }
   | { name: 'notFound' };
 
 export const paths = {
   home: '/',
   settings: '/settings',
+  connect: '/connect',
   newBox: '/box/new',
   box: (id: number) => `/box/${id}`,
   editBox: (id: number) => `/box/${id}/edit`,
@@ -26,6 +28,7 @@ export function parseRoute(path: string): Route {
   if (rest.length > 0) return { name: 'notFound' };
   if (first === undefined) return { name: 'home' };
   if (first === 'settings' && second === undefined) return { name: 'settings' };
+  if (first === 'connect' && second === undefined) return { name: 'connect' };
   if ((first === 'box' || first === 'item') && second === 'new' && third === undefined) {
     return first === 'box' ? { name: 'boxNew' } : { name: 'itemNew', boxId: parseId(new URLSearchParams(query).get('box')) };
   }
@@ -42,15 +45,16 @@ function parseId(text: string | null | undefined): number | null {
 
 /** Where "back" leads when the page was opened directly. */
 export function parentPath(route: Route): string {
+  if (route.name === 'connect') return paths.settings;
   if (route.name === 'boxEdit') return paths.box(route.id);
   if (route.name === 'itemEdit') return paths.item(route.id);
   if (route.name === 'itemNew' && route.boxId !== null) return paths.box(route.boxId);
   return paths.home;
 }
 
-/** Forms can hold unsaved input. */
+/** Pages that a reload would interrupt: forms can hold unsaved input, connecting can be under way. */
 export function isForm(route: Route): boolean {
-  return ['boxNew', 'boxEdit', 'itemNew', 'itemEdit'].includes(route.name);
+  return ['boxNew', 'boxEdit', 'itemNew', 'itemEdit', 'connect'].includes(route.name);
 }
 
 /** Whether a page shows the deleted box or one of its deleted items. */

@@ -510,6 +510,16 @@ describe('sending', () => {
     expect((await getBox(db, box))?.name).toBe('B');
   });
 
+  it('has the outcome in the status as soon as syncNow is done', async () => {
+    const { server, db, box, engine } = await setUp();
+    await updateBox(db, box, { name: 'B' });
+    await engine.syncNow();
+    expect(engine.getStatus()).toMatchObject({ state: 'upToDate', pending: 0 });
+    server.devices.clear();
+    await engine.syncNow();
+    expect(engine.getStatus().state).toBe('disconnected');
+  });
+
   it('notices a takeover and a revoked access at the start', async () => {
     const { server, db, engine } = await setUp();
     await engine.stop();

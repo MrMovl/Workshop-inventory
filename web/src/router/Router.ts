@@ -20,6 +20,11 @@ const BACK_TIMEOUT = 500;
 export class Router {
   /** Set while the current page has unsaved input. */
   guarded = false;
+  /**
+   * The code from a link `#/connect/<code>`. It is kept only here: the address and the history get
+   * the path without it at once. The connect page takes it and sets it to null.
+   */
+  linkCode: string | null = null;
   private entry: EntryState;
   private held: (() => void) | null = null;
   private returning = false;
@@ -29,7 +34,7 @@ export class Router {
   constructor(private readonly win: RouterWindow) {
     win.history.scrollRestoration = 'manual';
     this.entry = readEntry(win.history.state) ?? { stack: [this.hashPath()], scroll: 0 };
-    win.history.replaceState(this.entry, '');
+    win.history.replaceState(this.entry, '', this.cleanUrl());
     win.addEventListener('popstate', this.onPopState);
   }
 
@@ -145,12 +150,20 @@ export class Router {
   /** An address typed by hand makes an entry without our state. */
   private adopt(): EntryState {
     const entry = { stack: [...this.entry.stack, this.hashPath()], scroll: 0 };
-    this.win.history.replaceState(entry, '');
+    this.win.history.replaceState(entry, '', this.cleanUrl());
     return entry;
   }
 
   private hashPath(): string {
-    return this.win.location.hash.slice(1) || paths.home;
+    const path = this.win.location.hash.slice(1) || paths.home;
+    if (!path.startsWith(`${paths.connect}/`)) return path;
+    this.linkCode = path.slice(paths.connect.length + 1);
+    return paths.connect;
+  }
+
+  /** The address without the code, if it has one. */
+  private cleanUrl(): string | undefined {
+    return this.win.location.hash.startsWith(`#${paths.connect}/`) ? `#${paths.connect}` : undefined;
   }
 
   private notify(): void {

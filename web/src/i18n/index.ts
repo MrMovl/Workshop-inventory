@@ -51,7 +51,7 @@ export interface I18n {
   setLang: (lang: Lang) => void;
   t: (key: MessageKey, params?: Record<string, string | number>) => string;
   /** `count.items` and 3 give "3 items". */
-  count: (key: 'count.items' | 'count.boxes' | 'count.photos', count: number) => string;
+  count: (key: 'count.items' | 'count.boxes' | 'count.photos' | 'count.changes', count: number) => string;
   /** A date with its time, in the chosen language. */
   dateTime: (date: Date) => string;
 }
