@@ -25,7 +25,7 @@ export class FakeServer {
   /** Names the server refuses. */
   refuse = new Set<string>();
   refusePhoto = new Set<string>();
-  /** Bytes for photos, and changes that can be stored. */
+  /** Bytes for photos, and records other than deletions of known ones that can be stored. */
   room = { photos: Infinity, changes: Infinity };
   largestBody = 0;
   /** Before a call is handled. Throw to lose the request, return a Response to answer in its place. */
@@ -113,6 +113,7 @@ export class FakeServer {
       return json(200, { changes, seq: changes.at(-1)?.seq ?? after, more: all.length > changes.length });
     }
     if (name === 'activate') {
+      if (body.seq > this.seq) return json(400, { error: 'invalid' });
       if (body.seq < this.seq) return json(409, { error: 'behind' });
       this.takeOver();
       this.devices.set(token, true);
@@ -135,8 +136,9 @@ export class FakeServer {
     const changes = body.changes as Change[];
     if (changes.length > 200 || JSON.stringify(body).length > 1_000_000) return json(413, { error: 'tooLarge' });
     if (changes.some((change) => change.data && this.refuse.has(change.data.name))) return json(400, { error: 'invalid' });
-    const living = changes.filter((change) => change.data).length;
-    if (living > this.room.changes) return json(507, { error: 'full' });
+    const added = changes.filter((change) => change.data || !this.records.has(change.uid)).length;
+    if (changes.some((change) => (this.records.get(change.uid)?.kind ?? change.kind) !== change.kind)) return json(400, { error: 'invalid' });
+    if (added > this.room.changes) return json(507, { error: 'full' });
     return json(200, { ignored: this.put(...changes), seq: this.seq });
   }
 }

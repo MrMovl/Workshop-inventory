@@ -18,6 +18,17 @@ export function device(db: ShelfDb, server: FakeServer, opts: Partial<EngineOpti
   return engine;
 }
 
+/** Web Locks for the tabs of a test. Node has them only since version 24. */
+export function fakeLocks(): NonNullable<EngineOptions['locks']> {
+  let last: Promise<unknown> = Promise.resolve();
+  const request = (_name: string, _opts: LockOptions, action: () => Promise<unknown>) => {
+    const mine = last.then(action);
+    last = mine.catch(() => undefined);
+    return mine;
+  };
+  return { request: request as LockManager['request'] };
+}
+
 export const reaches = (engine: SyncEngine, state: string) => vi.waitFor(() => expect(engine.getStatus().state).toBe(state), { timeout: 3000, interval: 5 });
 
 /** Connects a device and waits until both sides are the same. */

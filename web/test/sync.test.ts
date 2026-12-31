@@ -8,7 +8,7 @@ import { getConnection } from '../src/sync/connection';
 import type { Change } from '../src/sync/wire';
 import { CODE, FakeServer, html, json } from './fakeServer';
 import { dump, JPEG, newDb, photo, PNG } from './helpers';
-import { connected, content, device, expectSame, reaches } from './syncHelpers';
+import { connected, content, device, expectSame, fakeLocks, reaches } from './syncHelpers';
 
 const androidText = readFileSync(new URL('./fixtures/android-v1.json', import.meta.url), 'utf8');
 
@@ -395,6 +395,32 @@ describe('connecting', () => {
     expect((await db.boxes.toArray()).find((box) => box.name === 'good')).toMatchObject({ categoryId: null, photoId: null });
   });
 
+  it('stops when the space was restored to an older state', async () => {
+    const { server } = await filledSpace();
+    const db = newDb();
+    const engine = device(db, server);
+    server.before = ({ path }) => {
+      if (path === '/activate') server.seq = 1;
+    };
+    await (await engine.connect(CODE)).finish();
+    await reaches(engine, 'takenOver');
+    expect(await db.items.count()).toBe(2);
+  });
+
+  it('waits when the server wants a pause while photos are loaded', async () => {
+    const { server, a } = await filledSpace();
+    const db = newDb();
+    let refused = false;
+    server.before = ({ method, path }) => {
+      if (refused || method !== 'GET' || !path.startsWith('/photos/')) return;
+      refused = true;
+      return json(429, { error: 'tooMany' }, { 'Retry-After': '1' });
+    };
+    await connected(db, server);
+    expect(refused).toBe(true);
+    expect(await content(db)).toEqual(await content(a));
+  });
+
   it('goes on after it was broken off, without loading photos twice', async () => {
     const { server, a } = await filledSpace();
     const db = newDb();
@@ -508,7 +534,7 @@ describe('sending', () => {
   it.each([true, false])('sends from two tabs, with Web Locks: %s', async (withLocks) => {
     const server = new FakeServer();
     const a = newDb();
-    const opts = withLocks ? {} : { locks: null };
+    const opts = { locks: withLocks ? fakeLocks() : null };
     const box = await createBox(a, { name: 'A' });
     const first = await connected(a, server, opts);
     const b = new (a.constructor as new (name: string) => ShelfDb)(a.name);
@@ -536,6 +562,24 @@ describe('sending', () => {
     b.close();
   });
 
+  it('does not wait forever for another tab', async () => {
+    const { server, db, box, engine } = await setUp();
+    await engine.stop();
+    const locks = fakeLocks();
+    // As the real ones do, a request that is given up fails.
+    const asleep: typeof locks = {
+      request: ((_name: string, { signal }: LockOptions) => new Promise((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason)))) as LockManager['request'],
+    };
+    let current = asleep;
+    const second = device(db, server, { locks: { request: ((...args: Parameters<LockManager['request']>) => current.request(...args)) as LockManager['request'] }, delays: { lock: 20 } });
+    await updateBox(db, box, { name: 'B' });
+    await pause(40);
+    expect(names(server)).toEqual(['A']);
+    current = locks;
+    await reaches(second, 'upToDate');
+    expect(names(server)).toEqual(['B']);
+  });
+
   it('ends for all tabs when one disconnects, and ignores answers that come later', async () => {
     const { server, db, box, engine } = await setUp();
     const { here, release } = gate(server, 'after', 'POST', '/changes');
@@ -557,7 +601,7 @@ describe('sending', () => {
 
   it('waits when the service is not there, and goes on by itself', async () => {
     const { server, db, box, engine } = await setUp();
-    const answers = [() => html(), () => html(404), () => json(404, { error: 'notFound' }), () => html(502), () => html(401), () => json(200, { ok: 1 })];
+    const answers = [() => html(), () => html(404), () => json(404, { error: 'notFound' }), () => html(502), () => json(500, { error: 'internal' }), () => html(401), () => json(200, { ok: 1 })];
     for (const answer of answers) {
       let count = 0;
       server.before = () => (++count, answer());
@@ -691,11 +735,38 @@ describe('sending', () => {
     await createItem(db, { boxId: box, name: 'no room' });
     await deleteItem(db, item);
     await vi.waitFor(() => expect(names(server)).toEqual(['A', 'photo']));
+    // A deletion of something the server never had does not hold up the others.
+    await deleteItem(db, (await db.items.toArray())[0]!.id);
+    const second = await createBox(db, { name: 'also no room' });
+    await deleteBox(db, second);
+    await deleteBox(db, withPhoto);
+    await vi.waitFor(() => expect(names(server)).toEqual(['A']));
     expect(engine.getStatus().state).toBe('full');
     server.room = { photos: Infinity, changes: Infinity };
     await updateBox(db, box, { name: 'A2' });
     await reaches(engine, 'upToDate');
-    expect(server.photos.size).toBe(1);
+    await expectSame(db, server);
+  });
+
+  it('sends the photo later when there is room again, and keeps a box until its moved item is safe', async () => {
+    const { server, db, box, engine } = await setUp({ delays: { retry: [10_000] } });
+    const from = await createBox(db, { name: 'from' });
+    const item = await createItem(db, { boxId: from, name: 'moved' });
+    await vi.waitFor(() => expect(names(server)).toEqual(['A', 'from', 'moved']));
+    await reaches(engine, 'upToDate');
+    server.room = { photos: 0, changes: Infinity };
+    await createBox(db, { name: 'photo', photo: photo([1]) });
+    await reaches(engine, 'full');
+    server.room = { photos: 0, changes: 0 };
+    await moveItem(db, item, box);
+    await deleteBox(db, from);
+    const calls = server.count('POST', '/changes');
+    await vi.waitFor(() => expect(server.count('POST', '/changes')).toBeGreaterThan(calls));
+    await reaches(engine, 'full');
+    expect(names(server)).toContain('from');
+    server.room = { photos: Infinity, changes: Infinity };
+    await engine.syncNow();
+    await reaches(engine, 'upToDate');
     await expectSame(db, server);
     expect(server.living().find(({ data }) => data!.name === 'photo')!.data).toMatchObject({ photo: expect.any(String) });
   });
