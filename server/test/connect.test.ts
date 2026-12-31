@@ -176,3 +176,10 @@ test('healthz tells whether data can be written', async (t) => {
   rmSync(service.store.tempDir, { recursive: true });
   assert.equal((await service.call('GET', '/healthz')).status, 503);
 });
+
+test('healthz reports a disk that is too full for writes', async (t) => {
+  t.mock.method(console, 'error', () => undefined);
+  const service = await startService(t, { minFree: Number.MAX_SAFE_INTEGER });
+  const answer = await service.call('GET', '/healthz');
+  assert.deepEqual([answer.status, answer.body], [503, { ok: false }]);
+});

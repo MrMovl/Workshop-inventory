@@ -56,11 +56,52 @@ test('connect is limited per address, good codes included', async (t) => {
   assert.equal((await service.connect(code, '192.0.2.1')).status, 201);
 });
 
-test('connect is limited for all together', async (t) => {
+test('many addresses neither lock others out nor fill the memory', async (t) => {
   const service = await startService(t);
-  const answers = [];
-  for (let i = 0; i < 201; i++) answers.push((await service.connect('wrong', `198.51.100.${i}`)).status);
-  assert.deepEqual([answers[199], answers[200]], [403, 429]);
+  const { code } = await service.space();
+  for (let i = 0; i < 300; i++) assert.equal((await service.connect('wrong', `2001:db8:${i}::1`)).status, 403);
+  assert.equal((await service.connect(code, '192.0.2.1')).status, 201);
+
+  const limiter = new RateLimiter(10, 15 * MINUTE);
+  for (let i = 0; i < 200_000; i++) assert.equal(limiter.take(`2001:db8:${i}`, 0), 0);
+  assert.equal(limiter.size, 10_000);
+  // With a full table an address still has its own ten.
+  const answers = Array.from({ length: 11 }, () => limiter.take('192.0.2.1', 0));
+  assert.deepEqual(answers, [...Array(10).fill(0), 90]);
+  assert.equal(limiter.size, 10_000);
+});
+
+test('strangers do not hold connections with bodies that never come', async (t) => {
+  const service = await startService(t);
+  const { active } = await service.space();
+  for (let i = 0; i < 10; i++) await service.connect('wrong', '192.0.2.1');
+  const heads = [
+    [401, 'POST /api/v1/changes'],
+    [404, 'POST /api/v1/x'],
+    [410, 'POST /api/v2/connect'],
+    [429, 'POST /api/v1/connect'],
+  ] as const;
+  const started = Date.now();
+  await Promise.all(
+    heads.map(async ([status, head]) => {
+      const socket = openSocket(service.port, '127.0.0.1');
+      socket.write(`${head} HTTP/1.1\r\nHost: x\r\nX-Real-IP: 192.0.2.1\r\nContent-Length: 1000\r\n\r\n`);
+      const answer = await untilClosed(socket);
+      assert.ok(answer.startsWith(`HTTP/1.1 ${status} `), answer);
+      assert.match(answer, /^Connection: close\r$/m);
+    }),
+  );
+  assert.ok(Date.now() - started < 2000);
+
+  // A known device with a slow line gets the time to finish, and keeps its connection.
+  const slow = openSocket(service.port, '127.0.0.1');
+  const auth = `Authorization: Bearer ${active.token}`;
+  slow.write(`PUT /api/v1/photos/x HTTP/1.1\r\nHost: x\r\n${auth}\r\nContent-Length: 4\r\n\r\n`);
+  setTimeout(() => slow.write('late'), 500);
+  const [answer] = await once(slow, 'data');
+  assert.match(String(answer), /^HTTP\/1.1 400 /);
+  assert.match(String(answer), /^Connection: keep-alive\r$/m);
+  slow.destroy();
 });
 
 test('requests are limited per device', async (t) => {
@@ -93,13 +134,9 @@ test('a body that never ends is not read for ever', async (t) => {
   const { active } = await service.space();
   const socket = await photoRequest(service, active.token, 'Transfer-Encoding: chunked');
   const chunk = Buffer.concat([Buffer.from('10000\r\n'), Buffer.alloc(0x10000), Buffer.from('\r\n')]);
-  const closed = once(socket, 'close');
-  const answer = firstLine(socket);
-  const timer = setInterval(() => socket.write(chunk), 1);
-  t.after(() => clearInterval(timer));
-  socket.on('error', () => undefined);
-  assert.match(await answer, /^HTTP\/1.1 413 /);
-  await closed;
+  // The limit, the 2 MB that are thrown away, and what may arrive in between. No end follows.
+  for (let i = 0; i < 43; i++) socket.write(chunk);
+  assert.match(await untilClosed(socket), /^HTTP\/1.1 413 /);
 });
 
 test('a huge length is refused at once', async (t) => {
@@ -182,6 +219,14 @@ async function photoRequest(service: Service, token: string, length: string, has
 async function firstLine(socket: Socket): Promise<string> {
   const [data] = await once(socket, 'data');
   return String(data).split('\r\n')[0]!;
+}
+
+/** Everything the service sends until the connection is closed, whether gently or not. */
+function untilClosed(socket: Socket): Promise<string> {
+  let text = '';
+  socket.on('data', (data) => (text += String(data)));
+  socket.on('error', () => undefined);
+  return new Promise((resolve) => socket.once('close', () => resolve(text)));
 }
 
 async function until(check: () => Promise<boolean>): Promise<void> {

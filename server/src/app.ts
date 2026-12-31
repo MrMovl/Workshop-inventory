@@ -19,7 +19,6 @@ const MAX_HASHES = 500;
 const BODY = { small: KB, hashes: 64 * KB, changes: KB * KB, photo: 500 * KB };
 
 interface Limits {
-  connectsPerIp: RateLimiter;
   connects: RateLimiter;
   requests: RateLimiter;
   bodies: Slots;
@@ -33,6 +32,8 @@ interface Context {
   /** The part of the path in brackets. */
   param: string;
   query: URLSearchParams;
+  /** Set once the token is found to be good. */
+  device?: Device;
 }
 
 interface Route {
@@ -50,6 +51,7 @@ function withDevice(run: (context: Context, device: Device) => Promise<void> | v
     const hash = hashBearer(req.headers.authorization);
     const device = hash && findDevice(store, hash);
     if (!device) throw new ApiError('unauthorized');
+    context.device = device;
     const wait = limits.requests.take(device.id, store.now());
     if (wait) throw new ApiError('tooMany', wait);
     return run(context, device);
@@ -62,6 +64,10 @@ const ROUTES: Route[] = [
     path: /^\/healthz$/,
     name: '/healthz',
     run: ({ store, res }) => {
+      if (store.diskIsLow()) {
+        console.error('GET /healthz 503 the disk is nearly full');
+        return sendJson(res, 503, { ok: false });
+      }
       try {
         store.get('SELECT id FROM spaces LIMIT 1');
         checkWritable(store);
@@ -77,10 +83,8 @@ const ROUTES: Route[] = [
     path: /^\/api\/v1\/connect$/,
     name: '/api/v1/connect',
     run: async ({ store, limits, req, res }) => {
-      const now = store.now();
-      // One address that is over its limit does not use up the limit for all.
-      const client = clientKey(req.headers['x-real-ip']);
-      const wait = limits.connectsPerIp.take(client, now) || limits.connects.take('all', now);
+      // No limit for all together: anyone could use it up and lock everyone out. The codes are too long to guess.
+      const wait = limits.connects.take(clientKey(req.headers['x-real-ip']), store.now());
       if (wait) throw new ApiError('tooMany', wait);
       const { code } = await readJson(req, BODY.small);
       if (typeof code !== 'string') throw new ApiError('invalid');
@@ -194,8 +198,7 @@ export interface App {
 
 export function createApp(store: Store): App {
   const limits: Limits = {
-    connectsPerIp: new RateLimiter(10, 15 * MINUTE),
-    connects: new RateLimiter(200, 15 * MINUTE),
+    connects: new RateLimiter(10, 15 * MINUTE),
     // A first sync asks for hundreds of photos in a row.
     requests: new RateLimiter(3000, 2 * MINUTE),
     // 24 bodies of up to 1 MB each.
@@ -242,12 +245,14 @@ async function handle(store: Store, limits: Limits, req: IncomingMessage, res: S
   res.setHeader('Cache-Control', 'no-store');
   const [path = '', query] = (req.url ?? '').split('?', 2);
   let name = 'unknown';
+  const context: Context = { store, limits, req, res, param: '', query: new URLSearchParams(query) };
   // Whoever reads the body hears of it too. Without a listener it would end the process.
   req.on('error', () => undefined);
   try {
     const { route, param } = findRoute(req.method, path);
     name = route.name;
-    await route.run({ store, limits, req, res, param, query: new URLSearchParams(query) });
+    context.param = param;
+    await route.run(context);
   } catch (error) {
     // The client is gone.
     if (req.socket.destroyed) return;
@@ -261,7 +266,9 @@ async function handle(store: Store, limits: Limits, req: IncomingMessage, res: S
     if (!(error instanceof ApiError)) {
       console.error(`${req.method} ${name} ${refusal?.status ?? 500} ${describeError(error)}`);
     }
-    if (!(await discardBody(req))) res.setHeader('Connection', 'close');
+    // Strangers could otherwise use up all connections with bodies that never come.
+    const patience = context.device ? 5 * SECOND : SECOND / 4;
+    if (!(await discardBody(req, patience))) res.setHeader('Connection', 'close');
     if (refusal?.retryAfter) res.setHeader('Retry-After', refusal.retryAfter);
     sendJson(res, refusal?.status ?? 500, { error: refusal?.code ?? 'internal' });
   }

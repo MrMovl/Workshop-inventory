@@ -4,7 +4,6 @@ import { ApiError } from './errors.ts';
 
 /** What is read and thrown away after a refusal, so that the client gets to see the answer. */
 const DISCARD_BYTES = 2 * 1024 * 1024;
-const DISCARD_MS = 5000;
 
 /** Reads at most `limit` bytes, whatever Content-Length says. */
 export async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
@@ -42,8 +41,8 @@ export async function readJson(req: IncomingMessage, limit: number): Promise<Rec
   return value;
 }
 
-/** Skips what is left of a body that nobody wants. Returns false if that is too much or takes too long. */
-export async function discardBody(req: IncomingMessage): Promise<boolean> {
+/** Skips what is left of a body that nobody wants. Returns false if that is too much or takes longer than `ms`. */
+export async function discardBody(req: IncomingMessage, ms: number): Promise<boolean> {
   if (req.readableEnded) return true;
   if (req.destroyed || Number(req.headers['content-length'] ?? 0) > DISCARD_BYTES) return false;
   return new Promise((resolve) => {
@@ -58,7 +57,7 @@ export async function discardBody(req: IncomingMessage): Promise<boolean> {
       size += chunk.length;
       if (size > DISCARD_BYTES) done(false);
     };
-    const timer = setTimeout(() => done(false), DISCARD_MS);
+    const timer = setTimeout(() => done(false), ms);
     req.on('data', onData);
     req.once('end', () => done(true));
     req.once('close', () => done(false));
