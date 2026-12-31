@@ -26,7 +26,6 @@ export async function push(context: SyncContext, token: string): Promise<boolean
     await sendAll(false);
     await sendAll(true);
   } catch (error) {
-    // Deleting is what makes room again. Boxes wait: an item moved out of one may still be on its way.
     if (isSyncError(error, 'full')) await sendGoneWhenFull(context, token);
     throw error;
   }
@@ -34,13 +33,18 @@ export async function push(context: SyncContext, token: string): Promise<boolean
   return sent;
 }
 
+/** A full space still takes the deletion of records it knows. */
 async function sendGoneWhenFull(context: SyncContext, token: string): Promise<void> {
-  const boxes = new Set<string>();
+  const { db } = context;
+  const marks = await db.outbox.toArray();
+  const known = new Set(await db.synced.toCollection().primaryKeys());
+  // An item moved out of a deleted box may still be waiting. Without its old box the space would lose it.
+  const keepBoxes = marks.some((mark) => !mark.gone && mark.kind === 'item' && known.has(mark.uid));
+  const skip = new Set(marks.filter((mark) => mark.gone && (!known.has(mark.uid) || (keepBoxes && mark.kind === 'box'))).map(markKey));
   for (;;) {
-    const batch = await readBatch(context.db, { gone: true, skip: boxes });
+    const batch = await readBatch(db, { gone: true, skip });
     if (!batch.length) return;
-    for (const { mark } of batch) if (mark.kind === 'box') boxes.add(markKey(mark));
-    await deliver(context, token, batch.filter(({ mark }) => mark.kind !== 'box'));
+    await deliver(context, token, batch);
   }
 }
 

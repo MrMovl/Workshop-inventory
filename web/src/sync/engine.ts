@@ -24,7 +24,7 @@ export type SyncState =
   | 'sending'
   /** No connection, or the service does not answer. Tried again by itself. */
   | 'offline'
-  /** Another device has taken over. Nothing is sent any more. */
+  /** Another device has taken over, or the operator has restored the space. Nothing is sent any more. */
   | 'takenOver'
   /** The operator ended the access. Nothing is sent any more. */
   | 'disconnected'
@@ -201,7 +201,7 @@ export function createSyncEngine(options: EngineOptions) {
       failure = failureOf(error);
       const pause = failure === 'outdated' ? Infinity : failures++;
       const wait = delays.retry[Math.min(pause, delays.retry.length - 1)] ?? MINUTE;
-      if (isSyncError(error, 'tooMany')) mayAskAgainAt = Date.now() + Math.max(error.retryAfter, wait);
+      if (isSyncError(error) && error.retryAfter) mayAskAgainAt = Date.now() + Math.max(error.retryAfter, wait);
       pausedUntil = Math.max(Date.now() + wait, mayAskAgainAt);
       wake(0);
     }

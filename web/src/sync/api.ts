@@ -1,8 +1,8 @@
 // The calls of docs/sync.md. Always the app's own origin, the token only in the header.
-import { SyncError, type SyncErrorReason } from './errors';
+import { isSyncError, SyncError, type SyncErrorReason } from './errors';
 import { type Change, type ChangesPage, isRecord, isToken, readPage, readStrings, readSummary, type SpaceSummary } from './wire';
 
-/** Both are a little below the server's limits. */
+/** Below the server's limits, however it counts a MB. */
 export const BATCH = { changes: 200, bytes: 900_000 } as const;
 export const MAX_SENT_PHOTO = 500_000;
 /** Bytes accepted for a photo, whichever way the server counts its 500 KB. */
@@ -128,8 +128,37 @@ async function failure(response: Response, mayMiss = false): Promise<SyncError> 
   if (response.status === 413) return new SyncError('tooLarge');
   const body: unknown = isJson(response) ? await response.json() : null;
   const reason = isRecord(body) ? ERRORS[response.status]?.find((known) => known === body.error) : undefined;
-  if (reason === 'notFound' && !mayMiss) return new SyncError('unreachable');
-  if (reason !== 'tooMany') return new SyncError(reason ?? 'unreachable');
   const seconds = Number(response.headers.get('Retry-After'));
-  return new SyncError(reason, seconds > 0 ? Math.min(seconds * 1000, LONGEST_PAUSE) : 0);
+  const known = reason === undefined || (reason === 'notFound' && !mayMiss) ? 'unreachable' : reason;
+  return new SyncError(known, seconds > 0 ? Math.min(seconds * 1000, LONGEST_PAUSE) : 0);
+}
+
+/**
+ * Waits and goes on when the server wants a pause. For the many calls while connecting, where the
+ * user would otherwise have to start again; sending has the pauses of the engine.
+ */
+export async function patiently<T>(signal: AbortSignal, call: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await call();
+    } catch (error) {
+      if (!isSyncError(error, 'tooMany') || attempt === 5) throw error;
+      await sleep(Math.max(error.retryAfter, 1000), signal);
+    }
+  }
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const stop = () => {
+      clearTimeout(timer);
+      reject(new SyncError('cancelled'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    if (signal.aborted) stop();
+    else signal.addEventListener('abort', stop, { once: true });
+  });
 }

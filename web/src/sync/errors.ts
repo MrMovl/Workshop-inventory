@@ -1,15 +1,15 @@
 export type SyncErrorReason =
   /** The text is no code, or the server does not know it. */
   | 'badCode'
-  /** Too many tries; see retryAfter. */
+  /** Too many calls; see retryAfter. */
   | 'tooMany'
-  /** No connection, timeout, or something else than the service answers. */
+  /** No connection, timeout, an error in the service, or something else answers. */
   | 'unreachable'
   /** The server no longer speaks to this version of the app. */
   | 'outdated'
   /** The token was revoked. */
   | 'unauthorized'
-  /** Another device has taken over. */
+  /** Another device has taken over, or the operator restored the space. */
   | 'inactive'
   /** The space has moved on since it was read. */
   | 'behind'
@@ -36,7 +36,7 @@ export type SyncErrorReason =
 export class SyncError extends Error {
   constructor(
     readonly reason: SyncErrorReason,
-    /** With tooMany: ms to wait. */
+    /** How long the server wants to be left alone, in ms. */
     readonly retryAfter = 0,
   ) {
     super(reason);

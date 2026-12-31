@@ -1,7 +1,7 @@
 import { preparePhoto } from '../platform/image';
 import type { ShelfDb } from '../storage/db';
 import { type NewPhoto, sniffImage } from '../storage/photos';
-import { MAX_SENT_PHOTO, type SyncApi } from './api';
+import { MAX_SENT_PHOTO, patiently, type SyncApi } from './api';
 import { isSyncError } from './errors';
 import { hasPhoto } from './outbox';
 
@@ -140,7 +140,7 @@ export async function downloadPhotos(
 async function download(api: SyncApi, token: string, hash: string, signal: AbortSignal): Promise<NewPhoto | null> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const data = await api.getPhoto(token, hash, signal);
+      const data = await patiently(signal, () => api.getPhoto(token, hash, signal));
       const mime = sniffImage(data);
       if (mime && (await sha256(data)) === hash) return { data, mime };
     } catch (error) {

@@ -152,7 +152,7 @@ export class ConnectSession {
     try {
       await api.activate(this.token, seq, signal);
     } catch (error) {
-      if (isSyncError(error, 'behind')) await this.lookAgain();
+      if (isSyncError(error, 'behind', 'invalid')) await this.lookAgain();
       throw error;
     }
     await db.transaction('rw', [db.categories, db.boxes, db.items, db.meta, db.outbox, db.synced], async () => {
@@ -182,6 +182,9 @@ export async function activate({ db, api, signal }: SyncContext, connection: Con
       await api.activate(token, seq, signal);
       break;
     } catch (error) {
+      // The space is older than what was read from it: the operator has restored it. To connect again is
+      // up to the user, since the data here can be newer.
+      if (isSyncError(error, 'invalid')) throw new SyncError('inactive');
       // The other device is sending just now.
       if (!isSyncError(error, 'behind') || attempt === 5) throw error;
       const content = await readSpace(api, token, seq, signal);

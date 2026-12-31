@@ -3,7 +3,7 @@ import type { EntityTable } from 'dexie';
 import { bumpRevision, changed, deleted, getRevision, stamp, touch } from '../storage/changes';
 import type { ShelfDb } from '../storage/db';
 import type { RecordKind, SyncStamp } from '../storage/types';
-import type { SyncApi } from './api';
+import { patiently, type SyncApi } from './api';
 import { type Connection, getConnection, putConnection, requireCurrent } from './connection';
 import { SyncError } from './errors';
 import { isMarkingComplete, setMarkingComplete } from './outbox';
@@ -42,7 +42,7 @@ export async function readSpace(
 ): Promise<SpaceContent> {
   const content: SpaceContent = { records: new Map(), unreadable: 0, seq: after };
   for (let more = true; more; ) {
-    const page = await api.changes(token, content.seq, signal);
+    const page = await patiently(signal, () => api.changes(token, content.seq, signal));
     // A record that changes while we read comes again, later.
     for (const change of page.changes) content.records.set(change.uid, change);
     content.unreadable += page.unreadable;
