@@ -7,6 +7,7 @@ import { activate, ConnectSession } from './connect';
 import { type Connection, forgetConnection, getConnection, updateConnection } from './connection';
 import type { SyncContext } from './context';
 import { isSyncError, SyncError } from './errors';
+import { type Locks, withLock } from './locks';
 import { findUnmarkedChanges, isMarkingComplete } from './outbox';
 import { dropOldHashes, dropStagedPhotos, type Shrink, shrinkPhoto } from './photos';
 import { push } from './push';
@@ -42,7 +43,10 @@ export interface SyncProblem {
   /** For a link to it. Null if it is deleted here. */
   id: number | null;
   name: string;
-  /** refused: the server does not take it. photo: it is there, but without its photo. */
+  /**
+   * refused: the server does not take it. photo: it is there, but without its photo, or with an earlier
+   * one, since the photo is lost on this device or the server does not take it.
+   */
   reason: 'refused' | 'photo';
 }
 
@@ -60,7 +64,7 @@ export interface EngineOptions {
   fetch?: typeof fetch;
   shrink?: Shrink;
   /** Null: the browser has none. */
-  locks?: Pick<LockManager, 'request'> | null;
+  locks?: Locks;
   timeouts?: Timeouts;
   delays?: Partial<Delays>;
 }
@@ -118,6 +122,8 @@ export function createSyncEngine(options: EngineOptions) {
   let running: Promise<void> | undefined;
   let runAgain = false;
   let control: AbortController | undefined;
+  /** Of the run at work, to break it off without stopping the engine. */
+  let current: { token: string; control: AbortController } | undefined;
   let stopWatching: (() => void)[] = [];
 
   const api = createApi(options.fetch, options.timeouts, () => {
@@ -126,7 +132,7 @@ export function createSyncEngine(options: EngineOptions) {
     failure = null;
     publish();
   });
-  const context = (): SyncContext => ({ db, api, shrink: options.shrink ?? shrinkPhoto, signal: (control ??= new AbortController()).signal });
+  const context = (signal: AbortSignal): SyncContext => ({ db, api, shrink: options.shrink ?? shrinkPhoto, signal, locks });
 
   function publish(): void {
     const next = snapshot ? { ...toStatus(snapshot), state: stateOf(snapshot) } : status;
@@ -164,7 +170,7 @@ export function createSyncEngine(options: EngineOptions) {
       return running;
     }
     running = attempt().finally(() => {
-      running = undefined;
+      running = current = undefined;
       publish();
       if (runAgain) wake(0);
       runAgain = false;
@@ -174,15 +180,18 @@ export function createSyncEngine(options: EngineOptions) {
 
   async function attempt(): Promise<void> {
     if (!control) return;
-    const { signal } = control;
+    const mine = new AbortController();
+    const { signal } = mine;
     const used = db.backendDB();
     let token = '';
     try {
       const connection = await getConnection(db);
       if (!isLive(connection)) return;
       token = connection.token;
+      if (!control || control.signal.aborted) return;
+      current = { token, control: mine };
       publish();
-      await exclusively(signal, () => work(token));
+      await exclusively(signal, () => work(token, signal));
       failure = null;
       failures = pausedUntil = mayAskAgainAt = 0;
     } catch (error) {
@@ -207,46 +216,33 @@ export function createSyncEngine(options: EngineOptions) {
     }
   }
 
+  /** The rest stays marked. Aborted between two steps, nothing is lost. */
+  const breakOff = () => current?.control.abort();
+
   /**
    * One tab sends at a time. Without Web Locks two may do so: that is wasteful but does no harm, since
    * the server keeps the later state of a record and a mark goes only when its very change was sent.
    */
   async function exclusively(signal: AbortSignal, action: () => Promise<void>): Promise<void> {
-    if (!locks) return action();
-    const patience = new AbortController();
-    const giveUp = () => patience.abort();
-    signal.addEventListener('abort', giveUp);
-    const waiting = setTimeout(giveUp, delays.lock);
-    let entered = false;
-    try {
-      await locks.request(`sync-${db.name}`, { signal: patience.signal }, () => {
-        entered = true;
-        clearTimeout(waiting);
-        return action();
-      });
-    } catch (error) {
-      if (entered || !patience.signal.aborted) throw error;
-      // The other tab sends our changes too. In case it is asleep, look again later.
-      wake(delays.retry.at(-1) ?? MINUTE);
-      throw new SyncError('cancelled');
-    } finally {
-      clearTimeout(waiting);
-      signal.removeEventListener('abort', giveUp);
-    }
+    if (await withLock(locks, `sync-${db.name}`, delays.lock, signal, action)) return;
+    // The other tab sends our changes too. In case it is asleep, get in line again soon: that costs no request.
+    if (!signal.aborted) wake(delays.retry[0] ?? MINUTE);
+    throw new SyncError('cancelled');
   }
 
-  async function work(token: string): Promise<void> {
+  async function work(token: string, signal: AbortSignal): Promise<void> {
     // Another tab can have changed this while we waited for it.
     const connection = await getConnection(db);
     if (connection?.token !== token || !isLive(connection)) return;
-    const current = context();
+    // What gets through shows that the way is free, so the next failure starts with a short pause again.
+    const steps: SyncContext = { ...context(signal), onSettled: () => void (failures = 0) };
     await findUnmarkedChanges(db, token);
     if (connection.state === 'activating') {
-      await activate(current, connection);
+      await activate(steps, connection);
       await updateConnection(db, token, { state: 'active' });
     }
-    const sent = await push(current, token);
-    if (!sent && Date.now() - lastContactAt >= delays.check && !(await api.status(token, current.signal)).active) throw new SyncError('inactive');
+    const sent = await push(steps, token);
+    if (!sent && Date.now() - lastContactAt >= delays.check && !(await api.status(token, signal)).active) throw new SyncError('inactive');
     await updateConnection(db, token, { lastSuccessAt: lastContactAt });
   }
 
@@ -256,6 +252,8 @@ export function createSyncEngine(options: EngineOptions) {
     if (next.connection?.token !== before?.connection?.token) {
       failure = null;
       failures = pausedUntil = mayAskAgainAt = lastContactAt = 0;
+      // Disconnected, perhaps in another tab: what is on its way is of no use any more.
+      if (current && current.token !== next.connection?.token) breakOff();
     }
     publish();
     if (!isLive(next.connection)) return;
@@ -272,6 +270,13 @@ export function createSyncEngine(options: EngineOptions) {
     if (isLive(snapshot?.connection)) wake(0, { evenWhenPaused: true });
   };
 
+  /** The browser is about to stop this page for some time. Another tab must not wait for its lock. */
+  const onFreeze = () => {
+    if (!current) return;
+    runAgain = true;
+    breakOff();
+  };
+
   return {
     /** Starts watching for changes and sending them. Call once at the start of the app. */
     start(): void {
@@ -279,6 +284,7 @@ export function createSyncEngine(options: EngineOptions) {
       control = new AbortController();
       stopWatching = [watch(db, () => readSnapshot(db), onSnapshot)];
       listen(globalThis.document, 'visibilitychange', onFront);
+      listen(globalThis.document, 'freeze', onFreeze);
       listen(globalThis.window, 'online', onOnline);
       void dropStagedPhotos(db, 'old').then(() => dropOldHashes(db)).catch(() => undefined);
     },
@@ -289,6 +295,7 @@ export function createSyncEngine(options: EngineOptions) {
       clearTimeout(timer?.id);
       timer = undefined;
       control?.abort();
+      breakOff();
       await running;
       control = undefined;
     },
@@ -305,7 +312,7 @@ export function createSyncEngine(options: EngineOptions) {
      * Opens a space with the code as typed. Changes nothing on this device until `finish` of the
      * session. Throws SyncError: badCode, tooMany, unreachable, outdated, connected, unsupported.
      */
-    connect: (code: string): Promise<ConnectSession> => ConnectSession.start({ ...context(), signal: new AbortController().signal }, code),
+    connect: (code: string): Promise<ConnectSession> => ConnectSession.start(context(new AbortController().signal), code),
 
     /** Sends now, also what the server refused before. Never rejects; the status says how it went. */
     async syncNow(): Promise<void> {
@@ -323,6 +330,7 @@ export function createSyncEngine(options: EngineOptions) {
       const connection = await getConnection(db);
       if (!connection) return true;
       await forgetConnection(db);
+      if (current?.token === connection.token) breakOff();
       if (connection.state === 'revoked') return true;
       return api.removeDevice(connection.token).catch((error: unknown) => isSyncError(error, 'unauthorized'));
     },
