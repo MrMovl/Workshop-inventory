@@ -47,6 +47,9 @@ export function SettingsScreen() {
           </p>
         )}
         <p className="hint">{t('settings.version', { version: appVersion() ?? 'dev' })}</p>
+        <a className="btn btn-quiet" href="/licenses.txt" target="_blank" rel="noreferrer">
+          {t('settings.licenses')}
+        </a>
       </section>
     </Screen>
   );

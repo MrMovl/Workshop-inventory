@@ -52,5 +52,6 @@ folder up when its packages are not installed.
 - No inline scripts and nothing from other hosts: the host's CSP blocks both.
 - No lazily loaded parts of the app: after an update in another tab, an open form stays on the old
   version until it is left, and the files of that version are no longer there.
+- `licenses.txt` is made at build time (`scripts/licenses-plugin.mjs`) from the packages whose code is in the build.
 - The host relies on the names `sw.js`, `manifest.webmanifest` and `version.json`, and on hashed
   names for everything in `/assets/`.

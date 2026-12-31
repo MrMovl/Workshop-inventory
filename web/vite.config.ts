@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
+import { licensesPlugin } from './scripts/licenses-plugin.mjs';
 import { versionPlugin } from './scripts/version-plugin.mjs';
 import { colors } from './src/theme';
 
@@ -24,6 +25,7 @@ export default defineConfig({
   plugins: [
     react(),
     versionPlugin(),
+    licensesPlugin(),
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
@@ -47,10 +49,12 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,txt}'],
         // Never precached: it must tell the version on the server, not the cached one.
         globIgnores: ['version.json'],
         navigateFallback: '/index.html',
+        // A link to it must show the file, also if it is not in the cache.
+        navigateFallbackDenylist: [/^\/licenses\.txt$/],
         cleanupOutdatedCaches: true,
         // One self-contained sw.js, no extra workbox file next to it.
         inlineWorkboxRuntime: true,
