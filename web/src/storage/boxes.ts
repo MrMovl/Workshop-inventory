@@ -22,20 +22,6 @@ export function countBoxes(db: ShelfDb): Promise<number> {
   return db.boxes.count();
 }
 
-/** Boxes for the picker: those that got an item most recently first, then the newest. */
-export async function recentBoxes(db: ShelfDb, limit = 10): Promise<Box[]> {
-  return db.transaction('r', db.boxes, db.items, async () => {
-    const boxes = await listBoxes(db);
-    const lastItem = new Map<number, string>();
-    await db.items.each((item) => {
-      if (item.createdAt > (lastItem.get(item.boxId) ?? '')) lastItem.set(item.boxId, item.createdAt);
-    });
-    const last = (box: Box) => lastItem.get(box.id) ?? '';
-    // The sort is stable, so ties keep the newest box first.
-    return boxes.sort((a, b) => (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0)).slice(0, limit);
-  });
-}
-
 export function getBox(db: ShelfDb, id: number): Promise<Box | undefined> {
   return db.boxes.get(id);
 }
