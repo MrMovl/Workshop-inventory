@@ -12,7 +12,8 @@ import { applyNewer, countUsable, type PullProgress, readSpace, replaceWithSpace
 import type { SpaceSummary } from './wire';
 
 /**
- * Finishing: `spaceEmpty` sends all, but an empty device takes the categories the space may still have. `deviceEmpty` fetches all, `bothHaveData` replaces the device's data: ask first.
+ * Finishing: `spaceEmpty` sends all, but an empty device takes the categories the space may still have.
+ * `deviceEmpty` fetches all, `bothHaveData` replaces the device's data: ask first.
  */
 export type Situation = 'spaceEmpty' | 'deviceEmpty' | 'bothHaveData';
 
