@@ -24,13 +24,14 @@ export function drawQr(text: string): QrImage {
 }
 
 /** The text of a QR code in the pixels, or null if there is none. */
-export const readQr = ({ data, width, height }: Pick<ImageData, 'data' | 'width' | 'height'>, thorough = false): string | null =>
-  jsQR(data, width, height, { inversionAttempts: thorough ? 'attemptBoth' : 'dontInvert' })?.data || null;
+export const readQr = ({ data, width, height }: Pick<ImageData, 'data' | 'width' | 'height'>): string | null =>
+  // Ours are always dark on white. Looking for the opposite too would take twice as long.
+  jsQR(data, width, height, { inversionAttempts: 'dontInvert' })?.data || null;
 
 /** Long side of the pictures looked at: enough for a code that fills a third of it, and quick on an older phone. */
 const VIDEO_EDGE = 720;
 /** Photos of a screen have patterns that go away at one size or another. */
-const PHOTO_EDGES = [1000, 1600, 600];
+const PHOTO_EDGES = [1000, 600, 1600];
 
 /** Reads one frame of a running video. The canvas is used again for the next one. */
 export function readQrFrame(video: HTMLVideoElement, canvas: HTMLCanvasElement): string | null {
@@ -44,7 +45,7 @@ export async function readQrPhoto(file: Blob): Promise<string | null> {
   const canvas = document.createElement('canvas');
   try {
     for (const edge of PHOTO_EDGES) {
-      const text = readScaled(source as CanvasImageSource, width, height, edge, canvas, true);
+      const text = readScaled(source as CanvasImageSource, width, height, edge, canvas);
       if (text) return text;
     }
     return null;
@@ -54,11 +55,11 @@ export async function readQrPhoto(file: Blob): Promise<string | null> {
   }
 }
 
-function readScaled(source: CanvasImageSource, w: number, h: number, edge: number, canvas: HTMLCanvasElement, thorough = false): string | null {
+function readScaled(source: CanvasImageSource, w: number, h: number, edge: number, canvas: HTMLCanvasElement): string | null {
   const { width, height } = fitSize(w, h, edge);
   if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context || !width) return null;
   context.drawImage(source, 0, 0, width, height);
-  return readQr(context.getImageData(0, 0, width, height), thorough);
+  return readQr(context.getImageData(0, 0, width, height));
 }

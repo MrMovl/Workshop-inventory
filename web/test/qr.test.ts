@@ -37,7 +37,7 @@ describe('QR code', () => {
   });
 
   it('is null for a picture without one', () => {
-    expect(readQr({ data: new Uint8ClampedArray(100 * 100 * 4).fill(255), width: 100, height: 100 }, true)).toBeNull();
+    expect(readQr({ data: new Uint8ClampedArray(100 * 100 * 4).fill(255), width: 100, height: 100 })).toBeNull();
   });
 });
 
