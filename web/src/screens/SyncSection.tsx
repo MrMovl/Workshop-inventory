@@ -5,6 +5,7 @@ import { Link, paths } from '../router';
 import { sync, type SyncProblem, type SyncStatus, useSyncStatus } from '../sync';
 import { ConfirmDialog } from '../ui/Dialog';
 import { ErrorText } from '../ui/Field';
+import { Icon } from '../ui/Icon';
 import { showToast } from '../ui/toast';
 import { useAction } from '../ui/useAction';
 import { CodeDialog } from './CodeDialog';
@@ -139,6 +140,7 @@ function ProblemRow({ problem: { kind, id, name, reason } }: { problem: SyncProb
   return (
     <Link to={kind === 'box' ? paths.box(id) : paths.item(id)} className="row">
       {text}
+      <Icon name="forward" />
     </Link>
   );
 }
