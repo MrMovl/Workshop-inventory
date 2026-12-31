@@ -4,14 +4,20 @@ import { byName } from '../forms';
 import { useI18n } from '../i18n';
 import { Link, paths, useScrollRestore } from '../router';
 import { type Box, db, filterByText, itemCounts, listBoxes, listCategories, recentItems, search as findEntries, useLive } from '../storage';
+import { useSyncStatus } from '../sync';
 import { closeKeyboardOnEnter } from '../ui/Field';
 import { Icon } from '../ui/Icon';
 import { BoxRow, ItemWithBoxRow } from '../ui/rows';
 import { InstallCard } from './InstallHelp';
+import { SyncNotice } from './SyncNotice';
+import { isSetUp } from './syncText';
 
 const RECENT = 5;
 /** More results than anyone reads; the rest waits behind a button. */
 const RESULTS = 50;
+
+/** ms before the backup reminder looks whether automatic backup has done the job. */
+const SYNC_HEAD_START = 3000;
 
 export interface Search {
   query: string;
@@ -162,6 +168,7 @@ function Overview() {
   const isEmpty = boxes.length === 0;
   return (
     <>
+      <SyncNotice />
       <InstallCard hasData={!isEmpty} />
       {isEmpty ? (
         <FirstSteps />
@@ -206,14 +213,23 @@ function FirstSteps() {
 function BackupReminder() {
   const { t } = useI18n();
   const [due, setDue] = useState(false);
+  const status = useSyncStatus();
+  const isSync = isSetUp(status);
   useEffect(() => {
+    if (isSync === undefined) return;
     let closed = false;
-    isBackupReminderDue(db).then(
-      (value) => closed || setDue(value),
-      () => undefined,
-    );
-    return () => void (closed = true);
-  }, []);
+    const check = () =>
+      isBackupReminderDue(db).then(
+        (value) => closed || setDue(value),
+        () => undefined,
+      );
+    // After weeks without the app, automatic backup first needs a moment to succeed again.
+    const timer = setTimeout(check, isSync ? SYNC_HEAD_START : 0);
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+    };
+  }, [isSync, status.lastSuccessAt]);
   if (!due) return null;
   return (
     <div className="notice notice-row">

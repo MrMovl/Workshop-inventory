@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createBackup, isBackupReminderDue, lastBackupAt, parseBackup, readBackupFile, recordBackupSaved, replaceAll } from '../src/backup';
 import { createBox, createCategory, createItem, deleteBox, getBox, getItem, getPhoto, listItemsOfBox, type ShelfDb } from '../src/storage';
+import { type Connection, putConnection } from '../src/sync/connection';
+import { getPendingSince } from '../src/sync/outbox';
 import { bytes, dump, JPEG, newDb, photo, PNG } from './helpers';
 
 const androidText = readFileSync(new URL('./fixtures/android-v1.json', import.meta.url), 'utf8');
@@ -34,8 +36,9 @@ describe('export and import', () => {
 
     const content = async (db: ShelfDb) => {
       const { categories, boxes, items } = await dump(db);
-      const plain = (row: object) => ({ ...row, photoId: undefined });
-      return { categories, boxes: boxes.map(plain), items: items.map(plain) };
+      // Imported records are new ones for sync.
+      const plain = (row: object) => ({ ...row, photoId: undefined, uid: undefined, updatedAt: undefined });
+      return { categories: categories.map(plain), boxes: boxes.map(plain), items: items.map(plain) };
     };
     expect(await content(to)).toEqual(await content(from));
     const boxPhoto = await getPhoto(to, (await getBox(to, box))!.photoId!);
@@ -213,5 +216,40 @@ describe('backup reminder', () => {
     await deleteBox(db, 7);
     expect(await isBackupReminderDue(db, new Date('2026-05-10T00:00:00Z'))).toBe(false);
     expect(await isBackupReminderDue(db, new Date('2026-05-17T00:00:00Z'))).toBe(true);
+  });
+
+  describe('with automatic backup', () => {
+    const now = later(40).getTime();
+    const connect = (db: ShelfDb, daysSinceSuccess: number | null, state: Connection['state'] = 'active') =>
+      putConnection(db, { code: 'c', token: 't', state, seq: 1, lastSuccessAt: daysSinceSuccess === null ? null : now - daysSinceSuccess * day });
+    const wait = async (db: ShelfDb, days: number, problem?: 'refused') =>
+      db.outbox.put({ kind: 'box', uid: `waiting ${days}`, updatedAt: now - days * day, ...(problem && { problem }) });
+    const due = (db: ShelfDb) => isBackupReminderDue(db, new Date(now));
+
+    it('is not due while it succeeded lately and nothing waits for long', async () => {
+      const db = newDb();
+      await createBox(db, { name: 'A' });
+      expect(await due(db)).toBe(true);
+      await connect(db, 13);
+      expect(await due(db)).toBe(false);
+      await wait(db, 13);
+      expect(await due(db)).toBe(false);
+      await wait(db, 15, 'refused');
+      expect(await getPendingSince(db)).toBe(now - 15 * day);
+      expect(await due(db)).toBe(true);
+    });
+
+    it.each([
+      ['it never succeeded', null, 'active'],
+      ['the last success is long ago', 15, 'active'],
+      ['another device has taken over', 1, 'inactive'],
+      ['the access was ended', 1, 'revoked'],
+    ] as const)('is due when %s', async (_, days, state) => {
+      const db = newDb();
+      await createBox(db, { name: 'A' });
+      await connect(db, days, state);
+      expect(await getPendingSince(db)).toBeNull();
+      expect(await due(db)).toBe(true);
+    });
   });
 });

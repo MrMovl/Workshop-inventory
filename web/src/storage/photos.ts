@@ -23,6 +23,37 @@ export async function readPhoto(blob: Blob): Promise<NewPhoto> {
   return { data, mime };
 }
 
+/** Whether there is a photo, without reading its bytes. */
+export const hasPhoto = async (db: ShelfDb, id: number): Promise<boolean> => (await db.photos.where(':id').equals(id).count()) > 0;
+
+/**
+ * A photo, undefined if it does not exist, or 'unreadable' if only its bytes are lost: Chromium keeps
+ * large values in files of their own, and one can be missing or damaged. Throws if the database fails
+ * as a whole. Not for use in a transaction: Chromium ends the one in which a photo can't be read, even
+ * if the error is handled.
+ */
+export async function readStoredPhoto(db: ShelfDb, id: number): Promise<Photo | undefined | 'unreadable'> {
+  try {
+    return await db.photos.get(id);
+  } catch {
+    try {
+      return await db.photos.get(id);
+    } catch {
+      // That this works after the failures proves that the connection is fine.
+      return (await hasPhoto(db, id)) ? 'unreadable' : undefined;
+    }
+  }
+}
+
+/** The photos whose bytes are lost. Reads them all. */
+export async function findUnreadablePhotos(db: ShelfDb): Promise<Set<number>> {
+  const unreadable = new Set<number>();
+  for (const id of await db.photos.toCollection().primaryKeys()) {
+    if ((await readStoredPhoto(db, id)) === 'unreadable') unreadable.add(id);
+  }
+  return unreadable;
+}
+
 /** The photo as a Blob, or undefined if it does not exist. */
 export async function getPhoto(db: ShelfDb, id: number): Promise<Blob | undefined> {
   const photo = await db.photos.get(id);

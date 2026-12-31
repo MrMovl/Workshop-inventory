@@ -18,6 +18,9 @@ async function at<T>(time: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/** The sync fields every row has. */
+const sync = { uid: expect.stringMatching(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/), updatedAt: expect.any(Number) };
+
 const photoIdOfItem = async (db: ShelfDb, id: number) => (await getItem(db, id))?.photoId ?? null;
 
 describe('boxes and items', () => {
@@ -27,8 +30,8 @@ describe('boxes and items', () => {
     const box = await at('2026-03-01T10:20:30Z', () => createBox(db, { name: ' Green box ', description: ' left ', categoryId: category }));
     const item = await at('2026-03-01T10:21:00Z', () => createItem(db, { boxId: box, name: ' M4 ', amount: 20 }));
     expect(await listCategories(db)).toMatchObject([{ id: category, name: 'Screws', color: '#C8553D' }]);
-    expect(await getBox(db, box)).toEqual({ id: box, name: 'Green box', description: 'left', categoryId: category, photoId: null, createdAt: '2026-03-01 10:20:30' });
-    expect(await getItem(db, item)).toEqual({ id: item, boxId: box, name: 'M4', description: '', amount: 20, photoId: null, createdAt: '2026-03-01 10:21:00' });
+    expect(await getBox(db, box)).toEqual({ id: box, name: 'Green box', description: 'left', categoryId: category, photoId: null, createdAt: '2026-03-01 10:20:30', ...sync });
+    expect(await getItem(db, item)).toEqual({ id: item, boxId: box, name: 'M4', description: '', amount: 20, photoId: null, createdAt: '2026-03-01 10:21:00', ...sync });
   });
 
   it('changes only the given fields', async () => {
@@ -36,11 +39,11 @@ describe('boxes and items', () => {
     const box = await createBox(db, { name: 'A', description: 'keep', photo: photo() });
     const before = await getBox(db, box);
     await updateBox(db, box, { name: 'B' });
-    expect(await getBox(db, box)).toEqual({ ...before, name: 'B' });
+    expect(await getBox(db, box)).toEqual({ ...before, name: 'B', updatedAt: expect.any(Number) });
     const item = await createItem(db, { boxId: box, name: 'x', description: 'keep', amount: 3 });
     const itemBefore = await getItem(db, item);
     await updateItem(db, item, { amount: 4 });
-    expect(await getItem(db, item)).toEqual({ ...itemBefore, amount: 4 });
+    expect(await getItem(db, item)).toEqual({ ...itemBefore, amount: 4, updatedAt: expect.any(Number) });
   });
 
   it('leaves an entry alone that got the id of another one in an import', async () => {

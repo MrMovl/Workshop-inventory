@@ -40,6 +40,7 @@ describe('routes', () => {
     expect(parseRoute('/box/12')).toEqual({ name: 'box', id: 12 });
     expect(parseRoute('/item/5/edit')).toEqual({ name: 'itemEdit', id: 5 });
     expect(parseRoute('/item/new?box=12')).toEqual({ name: 'itemNew', boxId: 12 });
+    expect(parseRoute('/connect')).toEqual({ name: 'connect' });
     expect(parseRoute('/item/new?box=x')).toEqual({ name: 'itemNew', boxId: null });
   });
 
@@ -152,6 +153,30 @@ describe('router', () => {
     await settle();
     expect(router.finish('/box/new')).toBe(false);
     expect(router.getPath()).toBe('/settings');
+  });
+
+  it('takes the code out of a link before anything is stored', () => {
+    const { win, hash } = fakeWindow('#/connect/ABCDE-FGHJK-MNPQR-STVWX');
+    const router = new Router(win);
+    expect(router.getPath()).toBe('/connect');
+    expect(router.linkCode).toBe('ABCDE-FGHJK-MNPQR-STVWX');
+    expect(hash()).toBe('#/connect');
+    expect(JSON.stringify(win.history.state)).not.toContain('ABCDE');
+    router.back();
+    expect(router.getPath()).toBe('/settings');
+  });
+
+  it('takes the code out of a link opened while the app runs', async () => {
+    const { win, hash } = fakeWindow('#/settings');
+    const router = new Router(win);
+    win.history.pushState(null, '', '#/connect/abc');
+    win.history.pushState(null, '', '#/x');
+    win.history.go(-1);
+    await settle();
+    expect(router.getPath()).toBe('/connect');
+    expect(router.linkCode).toBe('abc');
+    expect(hash()).toBe('#/connect');
+    expect(JSON.stringify(win.history.state)).not.toContain('abc');
   });
 
   it('tells its listeners', () => {

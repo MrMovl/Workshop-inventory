@@ -10,7 +10,8 @@ interface PhotoFields {
   photoData: string | null;
 }
 
-export type CategoryRecord = Category;
+// The sync fields stay out: an import makes new records, also when a file is read twice.
+export type CategoryRecord = Omit<Category, 'uid' | 'updatedAt'>;
 
 export interface BoxRecord extends PhotoFields {
   id: number;

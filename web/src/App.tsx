@@ -3,6 +3,7 @@ import { useI18n } from './i18n';
 import { isForm, parseRoute, type Route, router, useIsHeld, usePath } from './router';
 import { BoxFormScreen } from './screens/BoxFormScreen';
 import { BoxScreen } from './screens/BoxScreen';
+import { ConnectScreen } from './screens/ConnectScreen';
 import { HomeScreen, type Search } from './screens/HomeScreen';
 import { ItemFormScreen } from './screens/ItemFormScreen';
 import { ItemScreen } from './screens/ItemScreen';
@@ -45,6 +46,8 @@ function Page({ route }: { route: Exclude<Route, { name: 'home' }> }) {
       return <ItemFormScreen id={route.id} boxId={null} />;
     case 'settings':
       return <SettingsScreen />;
+    case 'connect':
+      return <ConnectScreen />;
     case 'notFound':
       return <NotFoundScreen />;
   }

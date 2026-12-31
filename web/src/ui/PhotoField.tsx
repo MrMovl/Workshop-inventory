@@ -12,7 +12,7 @@ export type PhotoChange = Blob | null | undefined;
 
 // Chrome on newer Android versions offers only the gallery for images. An extra unknown type
 // brings back the chooser with the camera. iOS asks anyway.
-const ACCEPT = /Android/i.test(navigator.userAgent) ? 'image/*,android/allow-camera' : 'image/*';
+export const ACCEPT_PHOTO = /Android/i.test(navigator.userAgent) ? 'image/*,android/allow-camera' : 'image/*';
 
 interface Props {
   storedId: number | null;
@@ -71,7 +71,7 @@ export function PhotoField({ storedId, value, onChange, busy, onBusy }: Props) {
       </div>
       <span className="sr-only" role="status">{busy && t('photo.preparing')}</span>
       <ErrorText>{error && t(error)}</ErrorText>
-      <input ref={input} type="file" accept={ACCEPT} hidden onChange={(event) => void pick(event)} />
+      <input ref={input} type="file" accept={ACCEPT_PHOTO} hidden onChange={(event) => void pick(event)} />
     </div>
   );
 }
