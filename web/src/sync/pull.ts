@@ -7,7 +7,7 @@ import { patiently, type SyncApi } from './api';
 import { type Connection, getConnection, putConnection, requireCurrent } from './connection';
 import { SyncError } from './errors';
 import { isMarkingComplete, setMarkingComplete } from './outbox';
-import { downloadPhotos, PhotoLost, photoPlacer } from './photos';
+import { type Downloaded, downloadPhotos, PhotoLost, photoPlacer } from './photos';
 import type { BoxData, Change, ItemData } from './wire';
 
 export interface PullProgress {
@@ -54,6 +54,19 @@ export async function readSpace(
   return content;
 }
 
+/** The boxes and items that can be written: an item needs its box. */
+export function countUsable({ records }: SpaceContent): { usable: number; homeless: number } {
+  let usable = 0;
+  let homeless = 0;
+  for (const { kind, data } of records.values()) {
+    if (!data || kind === 'category') continue;
+    const box = 'box' in data ? records.get(data.box) : undefined;
+    if ('box' in data && !(box?.kind === 'box' && box.data)) homeless++;
+    else usable++;
+  }
+  return { usable, homeless };
+}
+
 export function photosOf(records: Iterable<Change>): Set<string> {
   const hashes = new Set<string>();
   for (const { data } of records) if (data && 'photo' in data && data.photo !== null) hashes.add(data.photo);
@@ -61,11 +74,11 @@ export function photosOf(records: Iterable<Change>): Set<string> {
 }
 
 /** Downloads the photos and writes with them. Goes round again if one of them was lost in between. */
-async function withPhotos<T>(download: () => Promise<Set<string>>, write: (unavailable: Set<string>) => Promise<T>): Promise<T> {
+async function withPhotos<T>(download: () => Promise<Downloaded>, write: (downloaded: Downloaded) => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
-    const unavailable = await download();
+    const downloaded = await download();
     try {
-      return await write(unavailable);
+      return await write(downloaded);
     } catch (error) {
       if (!(error instanceof PhotoLost) || attempt === 3) throw error;
     }
@@ -92,18 +105,18 @@ export function replaceWithSpace(db: ShelfDb, api: SyncApi, content: SpaceConten
   const { connection, signal, report } = opts;
   const hashes = photosOf(content.records.values());
   const download = async () => {
-    const missing = await downloadPhotos(db, api, connection.token, hashes, signal, (done, total) => report({ phase: 'photos', done, total }));
+    const downloaded = await downloadPhotos(db, api, connection.token, hashes, signal, (done, total) => report({ phase: 'photos', done, total }));
     // Look before the long write already, and give no cancelled connection a chance.
     if (signal.aborted) throw new SyncError('cancelled');
-    return missing;
+    return downloaded;
   };
-  return withPhotos(download, (unavailable) =>
+  return withPhotos(download, (downloaded) =>
     db.transaction('rw', allTables(db), async () => {
       if (signal.aborted) throw new SyncError('cancelled');
       if ((await getRevision(db)) !== opts.revision || (await getConnection(db))?.token !== opts.previousToken) throw new SyncError('deviceChanged');
-      const { place, used } = photoPlacer(db, unavailable, true);
+      const { place, used } = photoPlacer(db, downloaded, true);
       const { categories, boxes, items } = sort(content.records.values());
-      const skipped: Skipped = { items: 0, unreadable: content.unreadable, photos: unavailable.size };
+      const skipped: Skipped = { items: 0, unreadable: content.unreadable, photos: downloaded.unavailable.size };
       const synced: { uid: string; kind: RecordKind }[] = [];
 
       // The ids go on counting, so an open page never shows another entry under its id.
@@ -149,11 +162,11 @@ export function replaceWithSpace(db: ShelfDb, api: SyncApi, content: SpaceConten
 export function applyNewer(db: ShelfDb, api: SyncApi, token: string, content: SpaceContent, signal: AbortSignal): Promise<void> {
   const hashes = photosOf(content.records.values());
   const download = () => downloadPhotos(db, api, token, hashes, signal, () => undefined);
-  return withPhotos(download, (unavailable) =>
+  return withPhotos(download, (downloaded) =>
     db.transaction('rw', allTables(db), async () => {
       const connection = await requireCurrent(db, token);
       const complete = await isMarkingComplete(db);
-      const { place } = photoPlacer(db, unavailable, false);
+      const { place } = photoPlacer(db, downloaded, false);
       const { categories, boxes, items } = sort(content.records.values());
 
       /** True if the record was changed here: then it wins, with a time after the server's. */

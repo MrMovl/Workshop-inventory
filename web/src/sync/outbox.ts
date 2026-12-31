@@ -1,6 +1,7 @@
-import { changed, getRevision, MARKED_REVISION, stamp, touch } from '../storage/changes';
+import { changed, deleted, getRevision, MARKED_REVISION, stamp, touch } from '../storage/changes';
 import type { ShelfDb } from '../storage/db';
-import type { Box, Category, Item, OutboxRow, RecordKind } from '../storage/types';
+import { hasPhoto } from '../storage/photos';
+import type { Box, Category, Item, OutboxRow, RecordKind, SyncStamp } from '../storage/types';
 import { BATCH } from './api';
 import { requireCurrent } from './connection';
 import type { Change } from './wire';
@@ -72,10 +73,10 @@ export async function findUnmarkedChanges(db: ShelfDb, token: string): Promise<v
 }
 
 export interface Selection {
-  /** Changed records, or deleted ones. */
-  gone: boolean;
-  /** Marks to leave out, see markKey. */
-  skip: ReadonlySet<string>;
+  /** Marks of changes to leave out, see markKey. */
+  skip?: ReadonlySet<string>;
+  /** Only the deletions that a full space takes. */
+  whenFull?: boolean;
 }
 
 /** A mark for exactly this change of a record. */
@@ -87,12 +88,16 @@ const encoder = new TextEncoder();
 /**
  * The next records to send, as many as fit in one call. Categories come before boxes and boxes
  * before items, and the other way round for deleted ones, so the space is never without a box that
- * its items need.
+ * its items need. For the same reason a deletion is only read when no change is left to send: an item
+ * can have been moved out of the box just now.
  */
-export function readBatch(db: ShelfDb, { gone, skip }: Selection): Promise<Outgoing[]> {
-  return db.transaction('r', [...tables(db), db.outbox, db.photos], async () => {
-    const marks = (await db.outbox.toArray())
-      .filter((mark) => !mark.problem && Boolean(mark.gone) === gone && !skip.has(markKey(mark)))
+export function readBatch(db: ShelfDb, { skip, whenFull = false }: Selection = {}): Promise<Outgoing[]> {
+  return db.transaction('r', [...tables(db), db.outbox, db.photos, db.synced], async () => {
+    const all = await db.outbox.toArray();
+    const changes = all.filter((mark) => !mark.gone && !mark.problem && !skip?.has(markKey(mark)));
+    const gone = whenFull || !changes.length;
+    const deletions = all.filter((mark) => mark.gone && !mark.problem);
+    const marks = (whenFull ? await takenWhenFull(db, all, deletions) : gone ? deletions : changes)
       .sort((a, b) => (ORDER[a.kind] - ORDER[b.kind]) * (gone ? -1 : 1));
     const batch: Outgoing[] = [];
     let bytes = 100;
@@ -110,6 +115,13 @@ export function readBatch(db: ShelfDb, { gone, skip }: Selection): Promise<Outgo
     }
     return batch;
   });
+}
+
+/** Without a box that an item was moved out of, as long as the space may still have the item in there. */
+async function takenWhenFull(db: ShelfDb, all: OutboxRow[], deletions: OutboxRow[]): Promise<OutboxRow[]> {
+  const known = new Set(await db.synced.toCollection().primaryKeys());
+  const keepBoxes = all.some((mark) => !mark.gone && mark.kind === 'item' && known.has(mark.uid));
+  return deletions.filter((mark) => known.has(mark.uid) && !(keepBoxes && mark.kind === 'box'));
 }
 
 async function readRecord(db: ShelfDb, mark: OutboxRow): Promise<Outgoing> {
@@ -148,20 +160,18 @@ async function existingPhoto(db: ShelfDb, id: number | null): Promise<number | n
   return id !== null && (await hasPhoto(db, id)) ? id : null;
 }
 
-/** Without reading its bytes. */
-export const hasPhoto = async (db: ShelfDb, id: number): Promise<boolean> => (await db.photos.where(':id').equals(id).count()) > 0;
-
 /** What became of a sent change: 'sent' is done, 'kept' has to be sent again later. */
 export type Outcome = 'sent' | 'kept' | 'refused' | 'photo';
 
 /** Clears the marks of what was sent, except for records that have changed since they were read. */
 export function settle(db: ShelfDb, token: string, results: readonly { mark: OutboxRow; outcome: Outcome }[]): Promise<void> {
-  return db.transaction('rw', db.meta, db.outbox, db.synced, async () => {
+  return db.transaction('rw', [...tables(db), db.meta, db.outbox, db.synced], async () => {
     await requireCurrent(db, token);
     for (const { mark, outcome } of results) {
       if (outcome !== 'refused') {
         if (mark.gone) await db.synced.delete(mark.uid);
         else await db.synced.put({ uid: mark.uid, kind: mark.kind });
+        await markOvertaken(db, mark);
       }
       if (outcome === 'kept' || !(await isUnchanged(db, mark))) continue;
       if (outcome === 'sent') await db.outbox.delete(mark.uid);
@@ -170,7 +180,35 @@ export function settle(db: ShelfDb, token: string, results: readonly { mark: Out
   });
 }
 
-export async function isUnchanged(db: ShelfDb, mark: OutboxRow): Promise<boolean> {
+const tableOf = (db: ShelfDb, kind: RecordKind) => db.table<{ id: number } & Partial<SyncStamp>>(tables(db)[kinds.indexOf(kind)]!.name);
+
+/**
+ * Without Web Locks another tab can have sent a later state while this one was on its way. If the
+ * server had to lower their times, the last to arrive counts, so the later state is sent once more.
+ */
+async function markOvertaken(db: ShelfDb, mark: OutboxRow): Promise<void> {
+  if (mark.gone || (await db.outbox.get(mark.uid))) return;
+  const row = await tableOf(db, mark.kind).where('uid').equals(mark.uid).first();
+  if (!row) await db.outbox.put(deleted(mark.kind, mark));
+  else if (row.updatedAt !== undefined && row.updatedAt !== mark.updatedAt) await db.outbox.put(changed(mark.kind, { uid: mark.uid, updatedAt: row.updatedAt }));
+}
+
+/**
+ * Gives a record a time after the server's, if it has not changed since it was read for sending.
+ * Returns its new mark, or undefined if it has.
+ */
+export function raiseAbove(db: ShelfDb, token: string, mark: OutboxRow, theirs: number): Promise<OutboxRow | undefined> {
+  return db.transaction('rw', [...tables(db), db.meta, db.outbox], async () => {
+    await requireCurrent(db, token);
+    if (!(await isUnchanged(db, mark))) return undefined;
+    const updatedAt = Math.max(mark.updatedAt, theirs + 1);
+    await db.outbox.update(mark.uid, { updatedAt });
+    if (!mark.gone) await tableOf(db, mark.kind).where('uid').equals(mark.uid).modify({ updatedAt });
+    return { ...mark, updatedAt };
+  });
+}
+
+async function isUnchanged(db: ShelfDb, mark: OutboxRow): Promise<boolean> {
   const now = await db.outbox.get(mark.uid);
   return now?.updatedAt === mark.updatedAt && now.gone === mark.gone;
 }
