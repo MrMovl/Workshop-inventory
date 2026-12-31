@@ -313,6 +313,8 @@ export function createSyncEngine(options: EngineOptions) {
       pausedUntil = 0;
       lastContactAt = 0;
       await run();
+      // Watching the database reports what the run wrote a moment later, too late for whoever reads the status now.
+      if (control) await readSnapshot(db).then(onSnapshot, () => undefined);
     },
 
     /**
