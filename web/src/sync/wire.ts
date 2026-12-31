@@ -44,6 +44,11 @@ export interface SpaceSummary {
   seq: number;
   /** ms since 1970 */
   lastChangeAt: number | null;
+  /**
+   * Records that would not come to this device: unreadable for this version of the app, or items whose
+   * box is not there. Not from the server; known only after `finish` has read the space and failed.
+   */
+  unusable?: number;
 }
 
 export interface ChangesPage {

@@ -1,9 +1,8 @@
 import { preparePhoto } from '../platform/image';
 import type { ShelfDb } from '../storage/db';
-import { type NewPhoto, sniffImage } from '../storage/photos';
+import { hasPhoto, type NewPhoto, readStoredPhoto, sniffImage } from '../storage/photos';
 import { MAX_SENT_PHOTO, patiently, type SyncApi } from './api';
-import { isSyncError } from './errors';
-import { hasPhoto } from './outbox';
+import { isSyncError, SyncError } from './errors';
 
 /** Uploads and downloads at a time. */
 const PARALLEL = 3;
@@ -46,8 +45,11 @@ async function forSending(photo: NewPhoto, shrink: Shrink): Promise<{ data: Arra
   }
 }
 
-/** A hash for the record, or why there is none. 'gone': the record has changed meanwhile. */
-export type SentPhoto = { hash: string } | 'bad' | 'full' | 'gone';
+/**
+ * A hash for the record, or why there is none. bad: the server does not take it. unreadable: its bytes
+ * are lost on this device, and the server does not have it either. gone: the record has changed meanwhile.
+ */
+export type SentPhoto = { hash: string } | 'bad' | 'unreadable' | 'full' | 'gone';
 
 /** Brings the photos to the server that it does not have. Once it is full, no more are tried. */
 export async function uploadPhotos(
@@ -63,7 +65,11 @@ export async function uploadPhotos(
   const prepare = async (photoId: number) => {
     const ready = smaller.get(photoId);
     if (ready) return ready;
-    const photo = await db.photos.get(photoId);
+    const photo = await readStoredPhoto(db, photoId);
+    if (photo === 'unreadable') {
+      result.set(photoId, photo);
+      return null;
+    }
     const bytes = photo && (await forSending(photo, shrink));
     if (!bytes) {
       result.set(photoId, photo ? 'bad' : 'gone');
@@ -110,18 +116,33 @@ export async function uploadPhotos(
   return result;
 }
 
+export interface Downloaded {
+  /** Hashes the server can't deliver. */
+  unavailable: ReadonlySet<string>;
+  /** Photos on this device that can't be read any more, and must not be used for a hash. */
+  unreadable: ReadonlySet<number>;
+}
+
 /**
  * Downloads the photos this device does not have yet and stages them: they are in the photos table,
  * but no box or item uses them. What is there stays there when the connection breaks, so the next
- * try goes on from here. Returns the hashes the server can't deliver.
+ * try goes on from here.
  */
 export async function downloadPhotos(
   db: ShelfDb, api: SyncApi, token: string, hashes: ReadonlySet<string>, signal: AbortSignal, report: (done: number, total: number) => void,
-): Promise<Set<string>> {
+): Promise<Downloaded> {
   const unavailable = new Set<string>();
   const wanted: string[] = [];
-  const photoIds = new Set(await db.photos.toCollection().primaryKeys());
-  const here = new Set((await db.photoHashes.toArray()).filter((row) => photoIds.has(row.photoId)).map((row) => row.hash));
+  const unreadable = new Set<number>();
+  const here = new Set<string>();
+  for (const { photoId, hash } of await db.photoHashes.toArray()) {
+    if (signal.aborted) throw new SyncError('cancelled');
+    if (!hashes.has(hash)) continue;
+    // Read, not only looked for: what is taken from here must be good.
+    const photo = await readStoredPhoto(db, photoId);
+    if (photo === 'unreadable') unreadable.add(photoId);
+    else if (photo) here.add(hash);
+  }
   for (const hash of hashes) if (!here.has(hash)) wanted.push(hash);
   let done = hashes.size - wanted.length;
   report(done, hashes.size);
@@ -134,7 +155,7 @@ export async function downloadPhotos(
     } else unavailable.add(hash);
     report(++done, hashes.size);
   });
-  return unavailable;
+  return { unavailable, unreadable };
 }
 
 async function download(api: SyncApi, token: string, hash: string, signal: AbortSignal): Promise<NewPhoto | null> {
@@ -178,21 +199,21 @@ export class PhotoLost extends Error {}
  * own, since deleting the record deletes it; so the second user of a picture gets a copy.
  * With `replacing`, photos of the old data can be used again too.
  */
-export function photoPlacer(db: ShelfDb, unavailable: ReadonlySet<string>, replacing: boolean) {
+export function photoPlacer(db: ShelfDb, { unavailable, unreadable }: Downloaded, replacing: boolean) {
   const used = new Set<number>();
   const place = async (hash: string | null): Promise<number | null> => {
     if (hash === null || unavailable.has(hash)) return null;
     let source: number | undefined;
     for (const { photoId, staged } of await db.photoHashes.where('hash').equals(hash).toArray()) {
-      if (!(await hasPhoto(db, photoId))) continue;
+      if (unreadable.has(photoId) || !(await hasPhoto(db, photoId))) continue;
       source = photoId;
       if (used.has(photoId) || !(replacing || staged !== undefined)) continue;
       used.add(photoId);
       if (staged !== undefined) await db.photoHashes.put({ photoId, hash });
       return photoId;
     }
-    const photo = source === undefined ? undefined : await db.photos.get(source);
-    if (!photo) throw new PhotoLost();
+    const photo = source === undefined ? undefined : await readStoredPhoto(db, source);
+    if (!photo || photo === 'unreadable') throw new PhotoLost();
     const copy = await db.photos.add({ data: photo.data, mime: photo.mime });
     await db.photoHashes.put({ photoId: copy, hash });
     used.add(copy);

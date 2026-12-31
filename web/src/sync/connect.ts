@@ -5,12 +5,16 @@ import { type Connection, getConnection, putConnection } from './connection';
 import type { SyncContext } from './context';
 import { parseCode } from './code';
 import { isSyncError, SyncError } from './errors';
+import { withLock } from './locks';
 import { markEverything } from './outbox';
 import { dropStagedPhotos } from './photos';
-import { applyNewer, type PullProgress, readSpace, replaceWithSpace, type Skipped } from './pull';
+import { applyNewer, countUsable, type PullProgress, readSpace, replaceWithSpace, type Skipped, type SpaceContent } from './pull';
 import type { SpaceSummary } from './wire';
 
-/** Finishing: `spaceEmpty` sends all, `deviceEmpty` fetches all, `bothHaveData` replaces the device's data: ask first. */
+/**
+ * Finishing: `spaceEmpty` sends all, but an empty device takes the categories the space may still have.
+ * `deviceEmpty` fetches all, `bothHaveData` replaces the device's data: ask first.
+ */
 export type Situation = 'spaceEmpty' | 'deviceEmpty' | 'bothHaveData';
 
 export interface DeviceSummary {
@@ -31,6 +35,13 @@ export interface ConnectResult {
   source: 'device' | 'space';
   skipped: Skipped;
 }
+
+/** How long another tab may take for the few calls of finishing. */
+const LOCK_PATIENCE = 30_000;
+/** With a smaller part of what was announced, the user is asked again before it replaces the device's data. */
+const CLEARLY_FEWER = 0.9;
+
+const isEmpty = ({ categories, boxes, items }: DeviceSummary) => categories + boxes + items === 0;
 
 const NOTHING_SKIPPED: Skipped = { items: 0, unreadable: 0, photos: 0 };
 
@@ -85,20 +96,22 @@ export class ConnectSession {
 
   get situation(): Situation {
     if (this.space.boxes + this.space.items === 0) return 'spaceEmpty';
-    const { categories, boxes, items } = this.state.summary;
-    return categories + boxes + items === 0 ? 'deviceEmpty' : 'bothHaveData';
+    return isEmpty(this.state.summary) ? 'deviceEmpty' : 'bothHaveData';
   }
 
   /**
    * Carries out what `situation` says. After an error the device's data is as it was, and finish can be
-   * called again. With `deviceChanged` or `spaceChanged` the summaries are new: ask again.
+   * called again. With `deviceChanged` or `spaceChanged` the summaries are new: ask again. If a part of
+   * the space can't be taken over, `space.unusable` says how much, and to call it again accepts that.
+   * With `unreadable` that is everything: then this device can't take over the space.
    */
   async finish(opts: FinishOptions = {}): Promise<ConnectResult> {
     if (this.control.signal.aborted) throw new SyncError('cancelled');
     if (this.running || this.done) throw new SyncError('connected');
     const situation = this.situation;
     if (situation === 'bothHaveData' && !opts.replaceDevice) throw new SyncError('askFirst');
-    const work = situation === 'spaceEmpty' ? this.sendAll() : this.fetchAll(opts.onProgress ?? (() => undefined));
+    const onProgress = opts.onProgress ?? (() => undefined);
+    const work = situation === 'spaceEmpty' ? this.sendAll(onProgress) : this.fetchAll(onProgress);
     this.running = work;
     try {
       const result = await work;
@@ -128,11 +141,27 @@ export class ConnectSession {
   }
 
   private async fetchAll(onProgress: (progress: PullProgress) => void): Promise<ConnectResult> {
-    const { db, api } = this.context;
+    const { api } = this.context;
     const { signal } = this.control;
     const total = this.space.boxes + this.space.items;
     onProgress({ phase: 'records', done: 0, total });
     const content = await readSpace(api, this.token, 0, signal, (done) => onProgress({ phase: 'records', done: Math.min(done, total), total }));
+    const { usable, homeless } = countUsable(content);
+    const unusable = content.unreadable + homeless;
+    if (this.situation === 'deviceEmpty') {
+      if (!usable && content.unreadable) this.failUnreadable(unusable);
+    } else {
+      const { unusable: told } = this.space;
+      if (!usable && unusable && told !== undefined) this.failUnreadable(unusable);
+      // The user agreed to get what the summary said, so it has to be about that.
+      if (!usable || unusable > (told ?? 0) || usable < (total - (told ?? 0)) * CLEARLY_FEWER) await this.lookAgain(unusable);
+    }
+    return this.replace(content, onProgress);
+  }
+
+  private async replace(content: SpaceContent, onProgress: (progress: PullProgress) => void): Promise<ConnectResult> {
+    const { db, api } = this.context;
+    const { signal } = this.control;
     const skipped = await replaceWithSpace(db, api, content, {
       connection: this.connection('activating', content.seq),
       revision: this.state.revision,
@@ -143,33 +172,62 @@ export class ConnectSession {
     return { source: 'space', skipped };
   }
 
-  private async sendAll(): Promise<ConnectResult> {
-    const { db, api } = this.context;
+  private async sendAll(onProgress: (progress: PullProgress) => void): Promise<ConnectResult> {
+    const { api, locks } = this.context;
     const { signal } = this.control;
     // An empty space can still know records of this device, as deleted ones, and hold categories.
-    const { records, seq } = await readSpace(api, this.token, 0, signal);
-    if ([...records.values()].some(({ kind, data }) => data && kind !== 'category')) await this.lookAgain();
+    const content = await readSpace(api, this.token, 0, signal);
+    const living = [...content.records.values()].filter(({ data }) => data);
+    if (living.some(({ kind }) => kind !== 'category')) await this.lookAgain();
+    if (content.unreadable) {
+      // Only the server can tell whether these are categories.
+      const { summary } = await api.status(this.token, signal);
+      if (summary.boxes + summary.items) await this.lookAgain();
+    }
+    if (isEmpty(this.state.summary)) {
+      if (living.length) return this.replace(content, onProgress);
+      if (content.unreadable) this.failUnreadable(content.unreadable);
+    }
+    // Two tabs must not both make themselves the active device: only one connection can be kept here.
+    // Not the lock for sending, which another tab may hold for long.
+    const take = () => this.takeEmptySpace(content);
+    const taken = await withLock(locks, `sync-connect-${this.context.db.name}`, LOCK_PATIENCE, signal, take);
+    // The other tab is asleep. Without the lock it is as in a browser that has none.
+    if (!taken) await take();
+    return { source: 'device', skipped: NOTHING_SKIPPED };
+  }
+
+  private async takeEmptySpace({ records, seq }: SpaceContent): Promise<void> {
+    const { db, api } = this.context;
+    const requireSameConnection = async () => {
+      if ((await getConnection(db))?.token !== this.state.previousToken) throw new SyncError('deviceChanged');
+    };
+    await requireSameConnection();
     try {
-      await api.activate(this.token, seq, signal);
+      await api.activate(this.token, seq, this.control.signal);
     } catch (error) {
       if (isSyncError(error, 'behind', 'invalid')) await this.lookAgain();
       throw error;
     }
     await db.transaction('rw', [db.categories, db.boxes, db.items, db.meta, db.outbox, db.synced], async () => {
-      const before = await getConnection(db);
-      if (before?.token !== this.state.previousToken) throw new SyncError('deviceChanged');
+      await requireSameConnection();
+      // Nothing counts as sent, so what only the space has is not taken for deleted here. It stays there.
       await Promise.all([db.outbox.clear(), db.synced.clear()]);
-      await db.synced.bulkPut([...records.values()].filter(({ data }) => data).map(({ uid, kind }) => ({ uid, kind })));
       await markEverything(db, (uid) => records.get(uid)?.updatedAt ?? 0);
       await putConnection(db, this.connection('active', seq));
     });
-    return { source: 'device', skipped: NOTHING_SKIPPED };
   }
 
   /** The space is not what the user was told. */
-  private async lookAgain(): Promise<never> {
-    this.space = (await this.context.api.status(this.token, this.control.signal)).summary;
+  private async lookAgain(unusable?: number): Promise<never> {
+    const { summary } = await this.context.api.status(this.token, this.control.signal);
+    this.space = unusable === undefined ? summary : { ...summary, unusable };
     throw new SyncError('spaceChanged');
+  }
+
+  private failUnreadable(unusable: number): never {
+    this.space = { ...this.space, unusable };
+    throw new SyncError('unreadable');
   }
 }
 

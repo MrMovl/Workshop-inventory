@@ -1,5 +1,6 @@
 import { getRevision } from '../storage/changes';
 import type { ShelfDb } from '../storage/db';
+import { readStoredPhoto } from '../storage/photos';
 import { toBase64 } from './base64';
 import { BACKUP_LIMITS, BACKUP_VERSION, BackupError, type BoxRecord, type CategoryRecord, type ItemRecord } from './format';
 import { setLastBackup } from './reminder';
@@ -11,6 +12,8 @@ export interface CreatedBackup {
   exportedAt: string;
   /** The state of the data the file holds; recordBackupSaved needs it. */
   revision: number;
+  /** Photos that the browser can't read any more. Their boxes and items are in the file, without them. */
+  missingPhotos: number;
 }
 
 /**
@@ -27,10 +30,12 @@ export async function createBackup(db: ShelfDb, now = new Date()): Promise<Creat
     parts.push('photoData' in row && row.photoData ? new Blob([text]) : text);
   };
 
+  let missingPhotos = 0;
   const revision = await db.transaction('r', [db.categories, db.boxes, db.items, db.photos, db.meta], async () => {
     const photoFields = async (kind: 'box' | 'item', id: number, photoId: number | null) => {
-      const photo = photoId === null ? undefined : await db.photos.get(photoId);
-      if (!photo) return { photoUri: null, photoData: null };
+      const photo = photoId === null ? undefined : await readStoredPhoto(db, photoId);
+      if (photo === 'unreadable') missingPhotos++;
+      if (!photo || photo === 'unreadable') return { photoUri: null, photoData: null };
       const extension = photo.mime === 'image/jpeg' ? 'jpg' : photo.mime.slice('image/'.length);
       return { photoUri: `photo_${kind}_${id}.${extension}`, photoData: toBase64(photo.data) };
     };
@@ -53,7 +58,7 @@ export async function createBackup(db: ShelfDb, now = new Date()): Promise<Creat
   const blob = new Blob(parts, { type: 'application/json' });
   // Better no file than one that cannot be read back.
   if (blob.size > BACKUP_LIMITS.fileBytes) throw new BackupError('tooLarge');
-  return { filename: `shelfmate-backup-${exportedAt.replace(/[:.]/g, '-')}.json`, blob, exportedAt, revision };
+  return { filename: `shelfmate-backup-${exportedAt.replace(/[:.]/g, '-')}.json`, blob, exportedAt, revision, missingPhotos };
 }
 
 /** Records that the file really left the app (shared or downloaded, not cancelled). */
