@@ -212,8 +212,9 @@ export function photoPlacer(db: ShelfDb, { unavailable, unreadable }: Downloaded
       if (staged !== undefined) await db.photoHashes.put({ photoId, hash });
       return photoId;
     }
-    const photo = source === undefined ? undefined : await readStoredPhoto(db, source);
-    if (!photo || photo === 'unreadable') throw new PhotoLost();
+    // If it can't be read, the transaction is lost too. The next round finds out why.
+    const photo = source === undefined ? undefined : await db.photos.get(source).catch(() => undefined);
+    if (!photo) throw new PhotoLost();
     const copy = await db.photos.add({ data: photo.data, mime: photo.mime });
     await db.photoHashes.put({ photoId: copy, hash });
     used.add(copy);

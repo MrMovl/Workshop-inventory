@@ -1,4 +1,5 @@
 // Cases in which the only copy of something could be lost, on the device or in the space.
+import Dexie from 'dexie';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBackup, readBackupFile } from '../src/backup';
 import { createBox, createItem, deleteBox, getBox, moveItem, ShelfDb, updateBox } from '../src/storage';
@@ -36,8 +37,12 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** As Chromium does when the file with the bytes of a large value is gone. */
 function breakPhotos(db: ShelfDb, isBroken: (id: number) => boolean) {
   const get = db.photos.get.bind(db.photos) as (id: number) => unknown;
-  return vi.spyOn(db.photos, 'get').mockImplementation(((id: number) =>
-    isBroken(id) ? Promise.reject(new DOMException('Data lost due to missing file', 'NotReadableError')) : get(id)) as never);
+  return vi.spyOn(db.photos, 'get').mockImplementation(((id: number) => {
+    if (!isBroken(id)) return get(id);
+    // Handling the error does not help: Chromium still ends the transaction it happened in.
+    Dexie.currentTransaction?.abort();
+    return Promise.reject(new DOMException('Data lost due to missing file', 'NotReadableError'));
+  }) as never);
 }
 
 describe('a space that has only categories', () => {

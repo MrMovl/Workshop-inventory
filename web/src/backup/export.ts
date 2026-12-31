@@ -1,6 +1,6 @@
 import { getRevision } from '../storage/changes';
 import type { ShelfDb } from '../storage/db';
-import { readStoredPhoto } from '../storage/photos';
+import { findUnreadablePhotos } from '../storage/photos';
 import { toBase64 } from './base64';
 import { BACKUP_LIMITS, BACKUP_VERSION, BackupError, type BoxRecord, type CategoryRecord, type ItemRecord } from './format';
 import { setLastBackup } from './reminder';
@@ -21,6 +21,18 @@ export interface CreatedBackup {
  * says shared or downloaded, call recordBackupSaved.
  */
 export async function createBackup(db: ShelfDb, now = new Date()): Promise<CreatedBackup> {
+  try {
+    return await writeBackup(db, now, new Set());
+  } catch (error) {
+    if (error instanceof BackupError) throw error;
+    // A photo that can't be read ends the whole transaction, so once more without those.
+    const unreadable = await findUnreadablePhotos(db);
+    if (!unreadable.size) throw error;
+    return writeBackup(db, now, unreadable);
+  }
+}
+
+async function writeBackup(db: ShelfDb, now: Date, unreadable: ReadonlySet<number>): Promise<CreatedBackup> {
   const exportedAt = now.toISOString();
   // Joined by the Blob, so the whole file never has to fit in one string here.
   const parts: BlobPart[] = [];
@@ -33,9 +45,10 @@ export async function createBackup(db: ShelfDb, now = new Date()): Promise<Creat
   let missingPhotos = 0;
   const revision = await db.transaction('r', [db.categories, db.boxes, db.items, db.photos, db.meta], async () => {
     const photoFields = async (kind: 'box' | 'item', id: number, photoId: number | null) => {
-      const photo = photoId === null ? undefined : await readStoredPhoto(db, photoId);
-      if (photo === 'unreadable') missingPhotos++;
-      if (!photo || photo === 'unreadable') return { photoUri: null, photoData: null };
+      const isLost = photoId !== null && unreadable.has(photoId);
+      if (isLost) missingPhotos++;
+      const photo = photoId === null || isLost ? undefined : await db.photos.get(photoId);
+      if (!photo) return { photoUri: null, photoData: null };
       const extension = photo.mime === 'image/jpeg' ? 'jpg' : photo.mime.slice('image/'.length);
       return { photoUri: `photo_${kind}_${id}.${extension}`, photoData: toBase64(photo.data) };
     };
