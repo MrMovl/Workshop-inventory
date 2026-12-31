@@ -36,6 +36,8 @@ interface Call {
   bytes?: { data: ArrayBuffer; type: string };
   signal?: AbortSignal | undefined;
   long?: boolean;
+  /** The thing asked for may be missing. Otherwise a 404 means that the service is not there. */
+  mayMiss?: boolean;
 }
 
 export function createApi(
@@ -60,7 +62,7 @@ export function createApi(
       if (opts.json !== undefined) init.body = JSON.stringify(opts.json);
       if (opts.bytes) init.body = opts.bytes.data;
       const response = await fetchFn(`/api/v1${path}`, init);
-      if (!response.ok) throw await failure(response);
+      if (!response.ok) throw await failure(response, opts.mayMiss);
       const result = response.status === status ? await read(response) : null;
       if (result === null) throw new SyncError('unreachable');
       onAnswer();
@@ -113,7 +115,7 @@ export function createApi(
         if (!response.headers.get('Content-Type')?.startsWith('image/')) return null;
         const bytes = await response.arrayBuffer();
         return bytes.byteLength <= MAX_RECEIVED_PHOTO ? bytes : null;
-      }, { token, signal, long: true }),
+      }, { token, signal, long: true, mayMiss: true }),
 
     removeDevice: (token: string): Promise<boolean> => call('DELETE', '/device', 204, nothing, { token }),
   };
@@ -121,11 +123,12 @@ export function createApi(
 
 const isJson = (response: Response) => /^application\/json\b/i.test(response.headers.get('Content-Type') ?? '');
 
-async function failure(response: Response): Promise<SyncError> {
+async function failure(response: Response, mayMiss = false): Promise<SyncError> {
   // Also from a proxy in front of the service, which answers with HTML.
   if (response.status === 413) return new SyncError('tooLarge');
   const body: unknown = isJson(response) ? await response.json() : null;
   const reason = isRecord(body) ? ERRORS[response.status]?.find((known) => known === body.error) : undefined;
+  if (reason === 'notFound' && !mayMiss) return new SyncError('unreachable');
   if (reason !== 'tooMany') return new SyncError(reason ?? 'unreachable');
   const seconds = Number(response.headers.get('Retry-After'));
   return new SyncError(reason, seconds > 0 ? Math.min(seconds * 1000, LONGEST_PAUSE) : 0);
