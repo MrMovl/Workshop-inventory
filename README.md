@@ -2,6 +2,8 @@
 
 A local-only mobile app for Android and iOS that helps hobbyists track what's in their workshop — no account, no cloud, no hassle.
 
+This page is about that mobile app. There is also an installable web app in [`web/`](web/README.md). It keeps its data on the device too, and can optionally back it up to a small server ([`server/`](server), [how it works](docs/sync.md)).
+
 Organize your tools and materials into labeled **boxes** (e.g. "Green Plastic Box 1", "Dark Oak Chest") and add **items** to each box with a name, description, and optional photo.
 
 ---
@@ -137,7 +139,7 @@ eas build --platform ios --local
 
 ## Data model
 
-All data is stored locally in a SQLite database on the device. Nothing is sent to any server.
+All data is stored locally in a SQLite database on the device. The mobile app sends nothing to any server.
 
 **Box** — a physical container in your workshop
 - `name` — label for the box (e.g. "Green Plastic Box 1")
@@ -152,7 +154,7 @@ All data is stored locally in a SQLite database on the device. Nothing is sent t
 
 ## Local-only
 
-This app has no backend, no authentication, and no network sync. All data lives on the device. Uninstalling the app removes all data.
+The mobile app has no backend, no authentication, and no network sync. All data lives on the device. Uninstalling the app removes all data. The web app works the same way until you turn on its automatic backup with a code.
 
 ---
 
