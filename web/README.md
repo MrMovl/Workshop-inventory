@@ -1,7 +1,8 @@
 # ShelfMate web app
 
-ShelfMate as an installable web app for iPhone and Android. Static files only: no server, no
-accounts, no requests to other hosts. All data stays in the browser's IndexedDB on the device.
+ShelfMate as an installable web app for iPhone and Android. Static files only: no accounts, no
+requests to other hosts. All data stays in the browser's IndexedDB on the device, unless the user
+enters a code for the optional sync service (`../docs/sync.md`).
 
 ## Develop
 
@@ -24,6 +25,8 @@ folder up when its packages are not installed.
 - `src/storage`: Dexie database and the functions to read and change it. Screens read with `useLive`,
   which reads again after a failure (`recover.ts`).
 - `src/backup`: export and import in the Android app's version 1 format, and the backup reminder.
+- `src/sync`: optional sync. `index.ts` is all that screens use, `engine.ts` decides when to send,
+  `connect.ts`, `pull.ts` and `push.ts` do the steps. Without a code it makes no request.
 - `src/platform`: photos, saving files, installation, persistent storage, updates, version.
 - `src/i18n`: German and English texts. `en.ts` defines the keys.
 - `src/router`: hash routes. `Router.ts` keeps the way back and holds it while a form has unsaved input.
@@ -37,8 +40,11 @@ folder up when its packages are not installed.
 - **Database changes must be additive.** Phones keep their data across updates. Never edit
   `version(1)` in `src/storage/db.ts`. Add a `version(2)` that only adds tables, indexes or fields,
   and let the code cope with rows that lack a new field.
-- Change data only through `src/storage`, in one transaction that also calls `bumpRevision`.
-  The backup reminder depends on it.
+- Change data only through `src/storage`, in one transaction that also calls `recordChanges` with
+  every changed and deleted record. The backup reminder and sync depend on it.
+- An open tab can still run the previous version on the new database. Sync notices its changes by the
+  revision (`findUnmarkedChanges`).
+- The code and the token of sync stay in the meta table: never in logs, errors, URLs or backup files.
 - No inline scripts and nothing from other hosts: the host's CSP blocks both.
 - No lazily loaded parts of the app: after an update in another tab, an open form stays on the old
   version until it is left, and the files of that version are no longer there.
