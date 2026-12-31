@@ -8,7 +8,7 @@ import { box, deleted, item, jpeg, startService, START } from './helper.ts';
 test('codes have the documented form and are read leniently', () => {
   const code = newCode();
   assert.match(code, /^([0-9A-HJKMNP-TV-Z]{5}-){3}[0-9A-HJKMNP-TV-Z]{5}$/);
-  assert.equal(hashCode('01234-56789-abcde-fghjk'), hashCode(' oL234 56789 — ABCDEFGHJK '));
+  assert.equal(hashCode('01234-56789-abcde-fghjk'), hashCode(' oL234 56789 \u2014 ABCDEFGHJK '));
   assert.equal(hashCode('i1234-56789-ABCDE-FGHJK'), hashCode('11234-56789-ABCDE-FGHJK'));
   assert.equal(hashCode('U1234-56789-ABCDE-FGHJK'), undefined);
   assert.equal(hashCode('1234'), undefined);
