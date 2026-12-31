@@ -30,7 +30,9 @@ export type SyncErrorReason =
   /** The data on this device changed since the user was asked. Nothing was replaced. Ask again. */
   | 'deviceChanged'
   /** The space changed since the user was asked. Ask again. */
-  | 'spaceChanged';
+  | 'spaceChanged'
+  /** The space has data, but nothing of it can be used by this version of the app. Nothing was changed. */
+  | 'unreadable';
 
 /** The message is only the reason: codes, tokens and answers of the server stay out of logs. */
 export class SyncError extends Error {

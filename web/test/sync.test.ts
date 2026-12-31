@@ -354,7 +354,9 @@ describe('connecting', () => {
     expect(session.situation).toBe('spaceEmpty');
     expect(await session.finish()).toMatchObject({ source: 'device' });
     await reaches(engine, 'upToDate');
-    expect(names(server)).not.toContain('left over');
+    // This device does not know it, so it stays.
+    expect(names(server)).toContain('left over');
+    server.records.delete('11111111-2222-4333-8444-555555555555');
     await expectSame(a, server);
   });
 
