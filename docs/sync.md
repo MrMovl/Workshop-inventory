@@ -93,16 +93,24 @@ Details:
 - Connecting: `connect`, then read everything including photos, then write it to the database in
   one transaction, then `activate`. On `behind` read the rest and try again.
   - Device empty: no question. Space empty: nothing is replaced, everything on the device is sent.
+    `summary` counts no categories: an empty device takes those it finds, a device with data leaves
+    the ones it does not know in the space.
   - Both have data: ask first. Either the space's data replaces the device's (offer to save a backup
     file before), or cancel, which calls `DELETE /device`. Merging comes with stage 2.
+  - Before it replaces, the app asks again if no usable box or item came, if fewer than 90 % of the
+    announced ones came, or if some can't be used. A space of which nothing can be read is never taken over.
 - Sending: every change marks its record in the same transaction. Marked records are sent soon after a
   change, on start, when the app comes to the front and when the connection returns, with growing pauses
   after failures. A mark is cleared only if the record has not changed since it was read for sending.
-  One tab sends at a time (Web Locks).
+  One tab sends at a time (Web Locks). Deletions go only when no change is left to send, so a box never
+  goes before an item that was moved out of it. Disconnecting breaks off what is on its way, in all tabs.
+- If the server ignores a change, the record gets a time just above the server's, here and there.
 - Importing a backup file while connected counts as deleting what was there and adding what is new.
 - 409 `inactive`: another device has taken over. The app says so and stops sending; its data stays.
   401: disconnected by the operator, likewise. Never delete local data for either.
 - A wiped device has no token either, so an empty database is never sent as deletions.
+- A photo whose bytes the browser has lost holds up nothing: the record is sent, naming the photo it has
+  in the space already, if any, and the app shows it. When connecting, such a photo is downloaded again.
 - Photos over 500 KB (from old backups) are made smaller for sending; the device keeps its own.
 - The QR code holds `<origin>/#/connect/<code>`. The part after # does not reach any server. Opened outside
   the installed app on an iPhone, that page explains to scan from inside the app and offers to copy the code.
